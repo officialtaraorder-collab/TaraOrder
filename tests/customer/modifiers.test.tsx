@@ -1,0 +1,85 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { ModifierSheet } from "@/components/customer/modifier-sheet";
+import {
+  calculateLineTotal,
+  getRequiredMissingGroups,
+} from "@/lib/cart";
+import {
+  sampleMenuItems,
+  sampleModifierGroups,
+  sampleModifierOptions,
+} from "@/lib/sample-data";
+
+describe("modifier pricing", () => {
+  it("adds selected option deltas to the menu item base price", () => {
+    expect(
+      calculateLineTotal(
+        145,
+        ["opt-iced", "opt-oat", "opt-extra-shot"],
+        sampleModifierGroups,
+        sampleModifierOptions,
+      ),
+    ).toBe(235);
+  });
+
+  it("identifies missing required group names", () => {
+    expect(
+      getRequiredMissingGroups(sampleMenuItems[0], ["opt-oat"]),
+    ).toEqual(["Temperature"]);
+  });
+});
+
+describe("modifier sheet", () => {
+  it("blocks add until required selections are made and identifies the missing group", () => {
+    const onAdd = vi.fn();
+    render(
+      <ModifierSheet
+        open
+        item={sampleMenuItems[0]}
+        groups={sampleModifierGroups}
+        options={sampleModifierOptions}
+        onClose={() => undefined}
+        onAdd={onAdd}
+      />,
+    );
+
+    expect(screen.getByText("Choose Temperature")).toBeTruthy();
+    const addButton = screen.getByRole("button", {
+      name: /add · ₱145/i,
+    });
+    expect(addButton).toBeDisabled();
+    fireEvent.click(addButton);
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("updates live price and adds an exact selected modifier line", () => {
+    const onAdd = vi.fn();
+    render(
+      <ModifierSheet
+        open
+        item={sampleMenuItems[0]}
+        groups={sampleModifierGroups}
+        options={sampleModifierOptions}
+        onClose={() => undefined}
+        onAdd={onAdd}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Iced" }));
+    fireEvent.click(screen.getByRole("button", { name: "Oat milk" }));
+    fireEvent.click(screen.getByRole("button", { name: "Extra shot" }));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add · ₱235" }),
+    );
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        menuItemId: "item-spanish-latte",
+        unitPrice: 235,
+        selectedModifierIds: ["opt-iced", "opt-oat", "opt-extra-shot"],
+      }),
+    );
+  });
+});
