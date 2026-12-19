@@ -164,3 +164,25 @@ DONE
 - `npm run build`: passed.
 
 No live Supabase deployment or database execution was available; verification remains source-contract and build-time validation.
+
+# Fix Round 3
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. Menu prices and modifier price deltas are now stored and computed as integer cents in the customer UI domain. Display formatting converts cents to peso strings only at presentation boundaries.
+2. `createOrderRequest` now sends an exact integer-cent checkout total derived from cart line cents and validates line quantity, unit-price cents, line totals, and the supplied total against the derived cart total.
+3. Checkout request types distinguish serialized checkout lines from full cart lines and identify totals and stored prices as cent amounts. The Edge Function remains the authoritative exact validator and continues comparing the submitted `checkout.total` cents directly against `serverTotalCents`.
+4. Customer tests and fixtures now use cent-based values, including modifier totals and cart/receipt totals, while preserving the existing peso-formatted UI output.
+
+## Verification
+
+- Targeted cents/checkout tests: 7 test files passed, 48 tests passed.
+- `npm test`: 8 test files passed, 50 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+No live Supabase deployment or database execution was available; verification remains source-contract, unit-test, lint, and build-time validation.

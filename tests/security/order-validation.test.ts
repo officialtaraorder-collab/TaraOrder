@@ -77,12 +77,12 @@ describe("order validation", () => {
           menuItemId: "item-1",
           name: "Coffee",
           quantity: 2,
-          unitPrice: 180,
+          unitPrice: 18000,
           selectedModifierIds: ["modifier-1"],
           station: "bar",
         },
       ],
-      total: 360,
+      total: 36000,
       gpsLat: 14.5995,
       gpsLng: 120.9842,
       signedTableToken: "table.token",
@@ -96,5 +96,30 @@ describe("order validation", () => {
         selectedModifierIds: ["modifier-1"],
       },
     ]);
+    expect(request.total).toBe(36000);
+  });
+
+  it("rejects cart totals that do not exactly match derived cent totals", () => {
+    expect(() =>
+      createOrderRequest({
+        table: "12",
+        nickname: "Maria",
+        paymentMethod: "cash",
+        pin: "1234",
+        deviceId: "device-1",
+        lines: [
+          {
+            id: "line-1",
+            menuItemId: "item-1",
+            name: "Coffee",
+            quantity: 2,
+            unitPrice: 18000,
+            selectedModifierIds: [],
+            station: "bar",
+          },
+        ],
+        total: 35999,
+      }),
+    ).toThrow("does not match cart line cents");
   });
 });

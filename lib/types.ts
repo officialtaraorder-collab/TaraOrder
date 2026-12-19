@@ -1,5 +1,7 @@
 export type Station = "bar" | "kitchen" | "both";
 
+export type CentAmount = number;
+
 export type OrderStatus =
   | "received"
   | "preparing"
@@ -18,7 +20,7 @@ export interface Category {
 export interface ModifierOption {
   id: string;
   name: string;
-  priceDelta: number;
+  priceDelta: CentAmount;
   isAvailable?: boolean;
 }
 
@@ -40,7 +42,7 @@ export interface MenuItem {
   id: string;
   name: string;
   description: string;
-  price: number;
+  price: CentAmount;
   imageUrl: string;
   categorySlug: string;
   categoryId?: string;
@@ -55,7 +57,7 @@ export interface CartLine {
   menuItemId: string;
   name: string;
   quantity: number;
-  unitPrice: number;
+  unitPrice: CentAmount;
   selectedModifierIds: string[];
   station: Station;
 }
@@ -74,9 +76,14 @@ export function getVisibleMenuItems(
   });
 }
 
-export function formatPrice(amount: number): string {
-  if (Number.isInteger(amount)) return `₱${amount}`;
+export function formatPrice(amountCents: CentAmount): string {
+  if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
+    return "₱0";
+  }
 
-  const fixed = amount.toFixed(2).replace(/\.?0+$/, "");
-  return `₱${fixed}`;
+  const pesos = Math.floor(amountCents / 100);
+  const centavos = amountCents % 100;
+  if (centavos === 0) return `₱${pesos}`;
+
+  return `₱${pesos}.${centavos.toString().padStart(2, "0")}`;
 }

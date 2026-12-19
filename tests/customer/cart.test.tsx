@@ -11,7 +11,7 @@ const firstLine: CartLine = {
   menuItemId: "item-spanish-latte",
   name: "Spanish Latte",
   quantity: 1,
-  unitPrice: 235,
+  unitPrice: 23500,
   selectedModifierIds: ["opt-iced", "opt-oat"],
   station: "bar",
 };
@@ -39,7 +39,7 @@ describe("cart surfaces", () => {
     render(
       <CartPill
         itemCount={3}
-        total={540}
+        total={54000}
         onClick={() => undefined}
       />,
     );

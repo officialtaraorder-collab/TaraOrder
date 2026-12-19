@@ -85,11 +85,16 @@ describe("Task 6 server and route contracts", () => {
 
   it("uses exact integer-cent checkout totals and rejects fractional cents", () => {
     const source = read("supabase/functions/validate-order/index.ts");
+    const client = read("lib/order-validation.ts");
+    const types = read("lib/types.ts");
 
     expect(source).toMatch(/Number\.isSafeInteger\(request\.total\)/);
     expect(source).toMatch(/request\.total\s*>=\s*0/);
     expect(source).not.toContain("Math.round(checkout.total * 100)");
     expect(source).toMatch(/checkout\.total\s*!==\s*serverTotalCents/);
+    expect(client).toContain("computedTotalCents");
+    expect(client).toMatch(/unitPrice/);
+    expect(types).toContain("export type CentAmount");
   });
 
   it("exposes the protected KDS filter shell", () => {

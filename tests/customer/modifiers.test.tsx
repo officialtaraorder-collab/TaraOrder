@@ -16,12 +16,12 @@ describe("modifier pricing", () => {
   it("adds selected option deltas to the menu item base price", () => {
     expect(
       calculateLineTotal(
-        145,
+        14500,
         ["opt-iced", "opt-oat", "opt-extra-shot"],
         sampleModifierGroups,
         sampleModifierOptions,
       ),
-    ).toBe(235);
+    ).toBe(23500);
   });
 
   it("identifies missing required group names", () => {
@@ -77,7 +77,7 @@ describe("modifier sheet", () => {
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({
         menuItemId: "item-spanish-latte",
-        unitPrice: 235,
+        unitPrice: 23500,
         selectedModifierIds: ["opt-iced", "opt-oat", "opt-extra-shot"],
       }),
     );

@@ -33,7 +33,7 @@ describe("customer menu", () => {
   });
 
   it("formats whole peso prices with the peso sign", () => {
-    expect(formatPrice(145)).toBe("₱145");
+    expect(formatPrice(14500)).toBe("₱145");
   });
 
   it("adds a no-modifier item directly", () => {

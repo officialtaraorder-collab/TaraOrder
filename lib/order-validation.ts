@@ -1,4 +1,10 @@
-import type { CartLine } from "@/lib/types";
+import type { CartLine, CentAmount } from "@/lib/types";
+
+export interface SerializedCheckoutLine {
+  menuItemId: string;
+  quantity: number;
+  selectedModifierIds: string[];
+}
 
 export const OUTSIDE_CAFE_COPY =
   "Looks like you're not at the café yet. Head over to place your order.";
@@ -17,8 +23,8 @@ export interface CheckoutRequest {
   paymentMethod: PaymentMethod;
   pin: string;
   deviceId: string;
-  lines?: readonly CartLine[];
-  total?: number;
+  lines?: readonly SerializedCheckoutLine[];
+  total?: CentAmount;
   gpsLat?: number;
   gpsLng?: number;
   signedTableToken?: string;
@@ -32,7 +38,7 @@ export interface CreateOrderRequestInput {
   pin: string;
   deviceId: string;
   lines?: readonly CartLine[];
-  total?: number;
+  total?: CentAmount;
   gpsLat?: number;
   gpsLng?: number;
   signedTableToken?: string;
@@ -148,27 +154,64 @@ export function createOrderRequest(
           total,
         };
 
+  const serializedLines = input.lines?.map((line) => ({
+    menuItemId: line.menuItemId,
+    quantity: line.quantity,
+    selectedModifierIds: [...line.selectedModifierIds],
+  }));
+
+  let computedTotalCents: CentAmount | undefined;
+  if (input.lines) {
+    computedTotalCents = 0;
+    for (const line of input.lines) {
+      if (
+        !Number.isInteger(line.quantity) ||
+        line.quantity < 1 ||
+        line.quantity > 99 ||
+        !isIntegerCentAmount(line.unitPrice)
+      ) {
+        throw new RangeError("Cart line must contain integer-cent unit prices");
+      }
+      const lineTotalCents = line.unitPrice * line.quantity;
+      if (!Number.isSafeInteger(lineTotalCents)) {
+        throw new RangeError("Client line total must be integer cents");
+      }
+      if (!Number.isSafeInteger(computedTotalCents + lineTotalCents)) {
+        throw new RangeError("Client total must be integer cents");
+      }
+      computedTotalCents += lineTotalCents;
+    }
+  }
+
+  if (typeof input.total === "number") {
+    if (!isIntegerCentAmount(input.total)) {
+      throw new RangeError("Client total must be integer cents");
+    }
+    if (
+      typeof computedTotalCents === "number" &&
+      input.total !== computedTotalCents
+    ) {
+      throw new RangeError("Client total does not match cart line cents");
+    }
+  }
+  const resolvedTotalCents =
+    typeof computedTotalCents === "number"
+      ? computedTotalCents
+      : input.total;
+
   return {
     table: String(input.table),
     nickname: input.nickname.slice(0, 15),
     paymentMethod: input.paymentMethod,
     pin: input.pin,
     deviceId: input.deviceId,
-    ...(input.lines
-      ? {
-          lines: input.lines.map((line) => ({
-            menuItemId: line.menuItemId,
-            quantity: line.quantity,
-            selectedModifierIds: [...line.selectedModifierIds],
-          })) as unknown as readonly CartLine[],
-        }
-      : {}),
-    ...(typeof input.total === "number"
+    ...(serializedLines ? { lines: serializedLines } : {}),
+    ...(typeof resolvedTotalCents === "number"
       ? (() => {
-          if (!isIntegerCentAmount(input.total)) {
+          if (!isIntegerCentAmount(resolvedTotalCents)) {
             throw new RangeError("Client total must be integer cents");
           }
-          return { total: input.total };
+          return { total: resolvedTotalCents };
         })()
       : {}),
     ...(typeof input.gpsLat === "number" ? { gpsLat: input.gpsLat } : {}),

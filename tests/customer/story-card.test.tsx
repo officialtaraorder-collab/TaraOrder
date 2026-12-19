@@ -19,7 +19,7 @@ const lines = [
     menuItemId: "item-espresso",
     name: "Espresso",
     quantity: 2,
-    unitPrice: 90,
+    unitPrice: 9000,
     selectedModifierIds: [],
     station: "bar" as const,
   },
@@ -142,7 +142,7 @@ describe("story cards", () => {
       dateTime: "2026-12-19T14:41:51+08:00",
       nickname: "Avery",
       lines,
-      total: 180,
+      total: 18000,
       vibe: "Cozy",
     });
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import type { MenuItem, ModifierGroup, ModifierOption } from "@/lib/types";
+import { formatPrice, type MenuItem, type ModifierGroup, type ModifierOption } from "@/lib/types";
 import { calculateLineTotal, getRequiredMissingGroups } from "@/lib/cart";
 import type { CartLine } from "@/lib/types";
 
@@ -211,7 +211,7 @@ export function ModifierSheet({
                     }}
                   >
                     <span>{option.name}</span>
-                    <span>{option.priceDelta > 0 ? `+₱${option.priceDelta}` : "Included"}</span>
+                    <span>{option.priceDelta > 0 ? `+${formatPrice(option.priceDelta)}` : "Included"}</span>
                   </button>
                 );
               })}
@@ -221,7 +221,7 @@ export function ModifierSheet({
 
         <motion.button
           type="button"
-          aria-label={added ? "Added" : `Add · ₱${total}`}
+          aria-label={added ? "Added" : `Add · ${formatPrice(total)}`}
           onClick={addLine}
           disabled={missingGroups.length > 0 || added}
           whileTap={{ scale: 0.92 }}
@@ -237,7 +237,7 @@ export function ModifierSheet({
             cursor: missingGroups.length > 0 ? "not-allowed" : "pointer",
           }}
         >
-          {added ? "✓" : `Add · ₱${total}`}
+          {added ? "✓" : `Add · ${formatPrice(total)}`}
         </motion.button>
       </motion.section>
     </motion.div>

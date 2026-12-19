@@ -23,6 +23,7 @@ import {
   type CartLine,
   type MenuItem,
 } from "@/lib/types";
+import type { CheckoutRequest } from "@/lib/order-validation";
 
 export default function CustomerApp() {
   const [categorySlug, setCategorySlug] = useState("all");
@@ -46,17 +47,7 @@ export default function CustomerApp() {
       undefined
     );
   });
-  const [receipt, setReceipt] = useState<{
-    request: {
-      table: string;
-      nickname: string;
-      paymentMethod: "cash" | "pay-first";
-      pin: string;
-      deviceId: string;
-      lines?: readonly CartLine[];
-      total?: number;
-    };
-  } | null>(null);
+  const [receipt, setReceipt] = useState<{ request: CheckoutRequest } | null>(null);
 
   useEffect(() => {
     const openCheckout = () => {
@@ -192,7 +183,7 @@ export default function CustomerApp() {
           setPendingCount((count) => count + 1);
           setCheckoutOpen(false);
           setReceipt({ request });
-          const lines = request.lines ?? cart;
+          const lines = cart;
           const total = request.total ?? cartTotal;
           saveLastReceipt({
             shopName: "TaraOrder",
@@ -231,7 +222,7 @@ export default function CustomerApp() {
               orderNumber="A-104"
               table={receipt.request.table}
               nickname={receipt.request.nickname}
-              lines={receipt.request.lines ?? cart}
+              lines={cart}
               total={receipt.request.total ?? cartTotal}
               status="received"
             />
@@ -251,7 +242,7 @@ export default function CustomerApp() {
                 orderNumber="A-104"
                 dateTime={new Date()}
                 nickname={receipt.request.nickname}
-                lines={receipt.request.lines ?? cart}
+                lines={cart}
                 vibe="Good vibes"
               />
             </div>

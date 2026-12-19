@@ -11,7 +11,7 @@ const line: CartLine = {
   menuItemId: "item-espresso",
   name: "Espresso",
   quantity: 1,
-  unitPrice: 90,
+  unitPrice: 9000,
   selectedModifierIds: [],
   station: "bar",
 };
@@ -257,7 +257,7 @@ describe("checkout flow", () => {
         table="Table 4"
         nickname="Avery"
         lines={[line]}
-        total={90}
+        total={9000}
       />,
     );
     expect(screen.getByText("A-104")).toBeTruthy();
