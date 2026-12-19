@@ -19,8 +19,7 @@
   - Output: Next.js production build completed; `/` and `/manifest.webmanifest` were generated.
 
 ## Commits
-- Implementation commit: to be recorded after staging and commit.
-- Report commit: this report is Task 1 documentation and will be committed separately if required by the worktree workflow.
+- Implementation commit: `20faf60 feat: scaffold customer PWA`
 
 ## Concerns
 - None.
