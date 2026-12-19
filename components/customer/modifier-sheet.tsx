@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import type { MenuItem, ModifierGroup, ModifierOption } from "@/lib/types";
 import { calculateLineTotal, getRequiredMissingGroups } from "@/lib/cart";
@@ -29,8 +29,27 @@ export function ModifierSheet({
 }: ModifierSheetProps) {
   const [selections, setSelections] = useState<string[]>([]);
   const [added, setAdded] = useState(false);
+  const addInFlightRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
   const visible = open ?? isOpen ?? false;
-  const closeSheet = onClose ?? onDismiss ?? (() => undefined);
+  const closeCallback = onClose ?? onDismiss ?? (() => undefined);
+
+  function closeSheet() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    closeCallback();
+  }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const applicableGroups = useMemo(() => {
     if (!item) return [];
@@ -69,7 +88,8 @@ export function ModifierSheet({
   }
 
   function addLine() {
-    if (missingGroups.length > 0) return;
+    if (missingGroups.length > 0 || addInFlightRef.current) return;
+    addInFlightRef.current = true;
     setAdded(true);
     onAdd({
       id: "",
@@ -80,7 +100,9 @@ export function ModifierSheet({
       selectedModifierIds: selections,
       station: activeItem.station,
     });
-    window.setTimeout(() => {
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      addInFlightRef.current = false;
       setAdded(false);
       closeSheet();
     }, 650);
@@ -201,7 +223,7 @@ export function ModifierSheet({
           type="button"
           aria-label={added ? "Added" : `Add · ₱${total}`}
           onClick={addLine}
-          disabled={missingGroups.length > 0}
+          disabled={missingGroups.length > 0 || added}
           whileTap={{ scale: 0.92 }}
           animate={added ? { scale: [0.92, 1.04, 1] } : { scale: 1 }}
           style={{

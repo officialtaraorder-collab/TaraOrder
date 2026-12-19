@@ -117,4 +117,32 @@ describe("modifier sheet", () => {
     expect(onClose).toHaveBeenCalledOnce();
     vi.useRealTimers();
   });
+
+  it("ignores repeated add taps while the success state is active", () => {
+    vi.useFakeTimers();
+    const onAdd = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ModifierSheet
+        open
+        item={sampleMenuItems[0]}
+        groups={sampleModifierGroups}
+        options={sampleModifierOptions}
+        onClose={onClose}
+        onAdd={onAdd}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Iced" }));
+    fireEvent.click(screen.getByRole("button", { name: "Oat milk" }));
+
+    const addButton = screen.getByRole("button", { name: "Add · ₱190" });
+    fireEvent.click(addButton);
+    fireEvent.click(addButton);
+    fireEvent.click(addButton);
+
+    expect(onAdd).toHaveBeenCalledOnce();
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
 });

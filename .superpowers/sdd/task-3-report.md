@@ -84,3 +84,39 @@ could complete.
 ### Fix Commit
 
 - Parent report commit: `31fa64bd07954c04902a26a184f42c0e2c5d253b`
+
+## Fix Round 2: Repeated Add Tap Guard
+
+### Root Cause
+
+`ModifierSheet` set `added=true` but repeated clicks could still execute `addLine` before
+the added state was reflected in the DOM. That allowed multiple `onAdd` calls and scheduled
+multiple close timers for a single add gesture.
+
+### Fix
+
+- Added a synchronous `addInFlightRef` guard so only the first add in the success window calls
+  `onAdd`.
+- Disabled the add button whenever `added` is true, in addition to guarding missing required
+  selections.
+- Stored the close timeout in a ref, cleared it before invoking close, and cancelled it on
+  component unmount.
+- Added a repeated-tap test that clicks the add button three times and expects exactly one
+  `onAdd` call.
+
+### Verification
+
+1. `npm test -- tests/customer/modifiers.test.tsx tests/customer/cart.test.tsx`
+   - PASS
+   - 2 test files passed, 9 tests passed.
+2. `npm run lint`
+   - PASS
+   - `eslint .` completed with no errors.
+3. `npm run build`
+   - PASS
+   - Next.js compiled successfully, TypeScript completed, and `/` plus
+     `/manifest.webmanifest` were prerendered successfully.
+
+### Status
+
+DONE
