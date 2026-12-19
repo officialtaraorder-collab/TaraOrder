@@ -7,6 +7,8 @@ import {
   validateNickname,
   validatePendingDeviceLimit,
   validateTurnstileToken,
+  validateOrderTotal,
+  isIntegerCentAmount,
   createOrderRequest,
 } from "@/lib/order-validation";
 
@@ -42,6 +44,24 @@ describe("order validation", () => {
   it("requires a Turnstile token for checkout", () => {
     expect(validateTurnstileToken("turnstile-response")).toBe(true);
     expect(validateTurnstileToken("")).toBe(false);
+  });
+
+  it("requires integer client cents and rejects fractional cent totals", () => {
+    expect(isIntegerCentAmount(1000)).toBe(true);
+    expect(isIntegerCentAmount(10.001)).toBe(false);
+    expect(validateOrderTotal(10.001, 1000)).toBe(false);
+    expect(validateOrderTotal(1000, 1000)).toBe(true);
+    expect(() =>
+      createOrderRequest({
+        table: "12",
+        nickname: "Maria",
+        paymentMethod: "cash",
+        pin: "1234",
+        deviceId: "device-1",
+        lines: [],
+        total: 10.001,
+      }),
+    ).toThrow("integer cents");
   });
 
   it("serializes checkout lines with only the server contract fields", () => {

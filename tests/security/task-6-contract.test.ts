@@ -83,6 +83,15 @@ describe("Task 6 server and route contracts", () => {
     expect(source).toContain("lineTotalCents");
   });
 
+  it("uses exact integer-cent checkout totals and rejects fractional cents", () => {
+    const source = read("supabase/functions/validate-order/index.ts");
+
+    expect(source).toMatch(/Number\.isSafeInteger\(request\.total\)/);
+    expect(source).toMatch(/request\.total\s*>=\s*0/);
+    expect(source).not.toContain("Math.round(checkout.total * 100)");
+    expect(source).toMatch(/checkout\.total\s*!==\s*serverTotalCents/);
+  });
+
   it("exposes the protected KDS filter shell", () => {
     const source = read("app/kds/page.tsx");
 

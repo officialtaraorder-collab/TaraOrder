@@ -24,3 +24,4 @@ Task 5: fix round 1/5 (4 findings addressed, 0 open — receipt wiring, nickname
 Task 5: complete (commits 86bf7d9..1c0b862, review clean)
 Task 6: complete (commit 49ee1e2, tests: npm test → 42/42; npm run lint → pass; npm run build → pass)
 Task 6: fix round 1/5 (5 findings addressed, 0 open — fail-closed PIN hash, Edge modifier validation, exact checkout lines, device advisory locks, exact line totals)
+Task 6: fix round 2/5 (1 finding addressed, 0 open — reject fractional client cents and require exact integer-cent order totals)

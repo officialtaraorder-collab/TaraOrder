@@ -142,3 +142,25 @@ DONE
 - `npm run build`: passed.
 
 No live Supabase deployment or database execution was available; verification remains source-contract and build-time validation.
+
+# Fix Round 2
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. The Edge Function now requires `checkout.total` to be a non-negative safe integer in cents. It no longer multiplies and rounds the client total; `10.001` is rejected rather than being rounded to `1000` cents.
+2. The client order-total contract now requires both client and server totals to be non-negative safe integers and compares them exactly. `createOrderRequest` throws for fractional-cent totals.
+3. Server menu prices, modifier deltas, line totals, and accumulated order totals are checked with `Number.isSafeInteger` and cannot contain fractional or unsafe-cent arithmetic.
+
+## Verification
+
+- Red test: the integer-cent contract assertions failed before implementation.
+- Targeted tests: 17 tests passed across the Task 6 security contract suites.
+- `npm test`: 8 test files passed, 49 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+No live Supabase deployment or database execution was available; verification remains source-contract and build-time validation.

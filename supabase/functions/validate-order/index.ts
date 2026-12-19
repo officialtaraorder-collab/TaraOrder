@@ -224,6 +224,8 @@ function isCheckoutRequest(value: unknown): value is CheckoutRequest {
     typeof request.deviceId === "string" &&
     Array.isArray(request.lines) &&
     typeof request.total === "number" &&
+    Number.isSafeInteger(request.total) &&
+    request.total >= 0 &&
     typeof request.gpsLat === "number" &&
     typeof request.gpsLng === "number" &&
     typeof request.signedTableToken === "string" &&
@@ -389,6 +391,12 @@ Deno.serve(async (request: Request) => {
     if (!menuItem || !menuItem.is_active) {
       return json({ error: "Menu item unavailable" }, 409);
     }
+    if (
+      !Number.isSafeInteger(menuItem.price_cents) ||
+      menuItem.price_cents < 0
+    ) {
+      return json({ error: "Invalid menu item price" }, 500);
+    }
   }
 
   let modifierRows: ModifierRow[] = [];
@@ -407,6 +415,12 @@ Deno.serve(async (request: Request) => {
     const modifier = modifiersById.get(modifierId);
     if (!modifier || !modifier.is_available) {
       return json({ error: "Modifier unavailable" }, 409);
+    }
+    if (
+      !Number.isSafeInteger(modifier.price_delta_cents) ||
+      modifier.price_delta_cents < 0
+    ) {
+      return json({ error: "Invalid modifier price" }, 500);
     }
   }
 
@@ -493,12 +507,16 @@ Deno.serve(async (request: Request) => {
     ) {
       return json({ error: "Invalid order line total" }, 400);
     }
+    if (!Number.isSafeInteger(serverTotalCents + lineTotalCents)) {
+      return json({ error: "Invalid order total" }, 400);
+    }
     serverTotalCents += lineTotalCents;
   }
 
   if (
-    !Number.isFinite(checkout.total) ||
-    Math.abs(Math.round(checkout.total * 100) - serverTotalCents) >= 1
+    !Number.isSafeInteger(checkout.total) ||
+    checkout.total < 0 ||
+    checkout.total !== serverTotalCents
   ) {
     return json({ error: "Order total mismatch" }, 400);
   }
@@ -539,9 +557,17 @@ Deno.serve(async (request: Request) => {
       const modifier = modifiersById.get(modifierId);
       return sum + (modifier?.price_delta_cents ?? 0);
     }, 0);
+    if (!Number.isSafeInteger(modifiersTotal) || modifiersTotal < 0) {
+      throw new Error("Invalid modifier total");
+    }
     const unitPrice = menuItem.price_cents + modifiersTotal;
     const lineTotalCents = unitPrice * line.quantity;
-    if (lineTotalCents !== unitPrice * line.quantity) {
+    if (
+      !Number.isSafeInteger(unitPrice) ||
+      unitPrice < 0 ||
+      !Number.isSafeInteger(lineTotalCents) ||
+      lineTotalCents !== unitPrice * line.quantity
+    ) {
       throw new Error("Invalid order line total");
     }
     return {

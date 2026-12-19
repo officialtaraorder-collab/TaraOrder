@@ -39,6 +39,14 @@ export interface CreateOrderRequestInput {
   turnstileToken?: string;
 }
 
+export function isIntegerCentAmount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  );
+}
+
 export function validateSignedQrToken(token?: string): boolean {
   return validateSignedTableToken(token);
 }
@@ -48,9 +56,9 @@ export function validateOrderTotal(
   serverTotal: number,
 ): boolean {
   return (
-    Number.isFinite(clientTotal) &&
-    Number.isFinite(serverTotal) &&
-    Math.abs(clientTotal - serverTotal) < Number.EPSILON
+    isIntegerCentAmount(clientTotal) &&
+    isIntegerCentAmount(serverTotal) &&
+    clientTotal === serverTotal
   );
 }
 
@@ -155,7 +163,14 @@ export function createOrderRequest(
           })) as unknown as readonly CartLine[],
         }
       : {}),
-    ...(typeof input.total === "number" ? { total: input.total } : {}),
+    ...(typeof input.total === "number"
+      ? (() => {
+          if (!isIntegerCentAmount(input.total)) {
+            throw new RangeError("Client total must be integer cents");
+          }
+          return { total: input.total };
+        })()
+      : {}),
     ...(typeof input.gpsLat === "number" ? { gpsLat: input.gpsLat } : {}),
     ...(typeof input.gpsLng === "number" ? { gpsLng: input.gpsLng } : {}),
     ...(input.signedTableToken
