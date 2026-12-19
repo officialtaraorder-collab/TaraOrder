@@ -16,7 +16,7 @@ import {
   sampleModifierGroups,
   sampleModifierOptions,
 } from "@/lib/sample-data";
-import { addCartLine } from "@/lib/cart";
+import { addCartLine, calculateLineTotal } from "@/lib/cart";
 import { saveLastReceipt } from "@/lib/receipt-storage";
 import {
   getVisibleMenuItems,
@@ -67,13 +67,19 @@ export default function CustomerApp() {
 
   function addNoModifierItem(item: MenuItem) {
     if (item.modifiers.length > 0) return;
+    const unitPrice = calculateLineTotal(
+      item.price,
+      [],
+      [],
+      [],
+    );
     setCart((current) =>
       addCartLine(current, {
         id: "",
         menuItemId: item.id,
         name: item.name,
         quantity: 1,
-        unitPrice: item.price,
+        unitPrice,
         selectedModifierIds: [],
         station: item.station,
       }),

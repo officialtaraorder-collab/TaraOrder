@@ -11,11 +11,28 @@ export function calculateLineTotal(
   _groups: readonly ModifierGroup[],
   options: readonly ModifierOption[],
 ): number {
+  if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) {
+    throw new RangeError("Menu item price must be non-negative integer cents");
+  }
+
   const selected = new Set(selectedOptionIds);
   const modifiersTotal = options
     .filter((option) => selected.has(option.id) && option.isAvailable !== false)
-    .reduce((total, option) => total + option.priceDelta, 0);
-  return unitPrice + modifiersTotal;
+    .reduce((total, option) => {
+      if (!Number.isSafeInteger(option.priceDelta) || option.priceDelta < 0) {
+        throw new RangeError("Modifier price delta must be non-negative integer cents");
+      }
+      const next = total + option.priceDelta;
+      if (!Number.isSafeInteger(next)) {
+        throw new RangeError("Modifier total must be safe integer cents");
+      }
+      return next;
+    }, 0);
+  const lineTotal = unitPrice + modifiersTotal;
+  if (!Number.isSafeInteger(lineTotal)) {
+    throw new RangeError("Line total must be safe integer cents");
+  }
+  return lineTotal;
 }
 
 export function addCartLine(

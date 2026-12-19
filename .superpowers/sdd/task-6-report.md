@@ -186,3 +186,26 @@ DONE
 - `npm run build`: passed.
 
 No live Supabase deployment or database execution was available; verification remains source-contract, unit-test, lint, and build-time validation.
+
+# Fix Round 4
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. `calculateLineTotal` now rejects invalid base prices, invalid selected modifier deltas, modifier sum overflow, and line-total overflow instead of continuing with an unsafe cents value.
+2. `formatPrice` now throws `RangeError` for negative, fractional, or unsafe cents instead of silently displaying `₱0`.
+3. No-modifier cart items pass their base price through `calculateLineTotal` before insertion.
+4. Focused modifier-pricing tests cover invalid base prices, fractional/negative/unsafe modifier deltas, overflow, and unsafe formatting values.
+
+## Verification
+
+- Red test: the focused cents-validation assertion failed before implementation.
+- Targeted test: 1 test file passed, 7 tests passed.
+- `npm test`: 8 test files passed, 51 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+No live Supabase deployment or database execution was available; verification remains source-contract, unit-test, lint, and build-time validation.

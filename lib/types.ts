@@ -78,7 +78,7 @@ export function getVisibleMenuItems(
 
 export function formatPrice(amountCents: CentAmount): string {
   if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
-    return "₱0";
+    throw new RangeError("Price must be non-negative integer cents");
   }
 
   const pesos = Math.floor(amountCents / 100);

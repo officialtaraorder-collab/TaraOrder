@@ -6,6 +6,7 @@ import {
   calculateLineTotal,
   getRequiredMissingGroups,
 } from "@/lib/cart";
+import { formatPrice } from "@/lib/types";
 import {
   sampleMenuItems,
   sampleModifierGroups,
@@ -22,6 +23,87 @@ describe("modifier pricing", () => {
         sampleModifierOptions,
       ),
     ).toBe(23500);
+  });
+
+  it("rejects invalid and unsafe integer-cent totals", () => {
+    expect(() =>
+      calculateLineTotal(-100, [], sampleModifierGroups, sampleModifierOptions),
+    ).toThrow(RangeError);
+    expect(() =>
+      calculateLineTotal(145.5, [], sampleModifierGroups, sampleModifierOptions),
+    ).toThrow(RangeError);
+    expect(() =>
+      calculateLineTotal(
+        Number.MAX_SAFE_INTEGER + 1,
+        [],
+        sampleModifierGroups,
+        sampleModifierOptions,
+      ),
+    ).toThrow(RangeError);
+
+    expect(() =>
+      calculateLineTotal(
+        14500,
+        ["opt-invalid"],
+        sampleModifierGroups,
+        [
+          {
+            id: "opt-invalid",
+            name: "Invalid",
+            priceDelta: 10.5,
+          },
+        ],
+      ),
+    ).toThrow(RangeError);
+
+    expect(() =>
+      calculateLineTotal(
+        14500,
+        ["opt-negative"],
+        sampleModifierGroups,
+        [
+          {
+            id: "opt-negative",
+            name: "Negative",
+            priceDelta: -1,
+          },
+        ],
+      ),
+    ).toThrow(RangeError);
+
+    expect(() =>
+      calculateLineTotal(
+        14500,
+        ["opt-unsafe"],
+        sampleModifierGroups,
+        [
+          {
+            id: "opt-unsafe",
+            name: "Unsafe",
+            priceDelta: Number.MAX_SAFE_INTEGER + 1,
+          },
+        ],
+      ),
+    ).toThrow(RangeError);
+
+    expect(() =>
+      calculateLineTotal(
+        Number.MAX_SAFE_INTEGER,
+        ["opt-extra"],
+        sampleModifierGroups,
+        [
+          {
+            id: "opt-extra",
+            name: "Extra",
+            priceDelta: 1,
+          },
+        ],
+      ),
+    ).toThrow(RangeError);
+
+    expect(() => formatPrice(-100)).toThrow(RangeError);
+    expect(() => formatPrice(10.5)).toThrow(RangeError);
+    expect(() => formatPrice(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
   });
 
   it("identifies missing required group names", () => {
