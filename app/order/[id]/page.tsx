@@ -39,7 +39,15 @@ export default async function OrderPage({
           border: "1px solid var(--border)",
         }}
       >
-        <LiveStatus status="received" />
+        <LiveStatus
+          status="received"
+          shopName="TaraOrder"
+          orderNumber={id}
+          dateTime={new Date()}
+          nickname=""
+          lines={[]}
+          vibe="Good vibes"
+        />
       </div>
     </main>
   );
