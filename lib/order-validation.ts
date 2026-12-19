@@ -94,6 +94,18 @@ export function validateDailyPin(pin?: string): boolean {
   return typeof pin === "string" && /^\d{4,8}$/.test(pin);
 }
 
+export function validateNickname(nickname?: string): boolean {
+  return (
+    typeof nickname === "string" &&
+    nickname.trim().length > 0 &&
+    nickname.length <= 15
+  );
+}
+
+export function validateTurnstileToken(token?: string): boolean {
+  return typeof token === "string" && token.trim().length > 0;
+}
+
 export function createOrderRequest(
   input: CreateOrderRequestInput,
 ): CheckoutRequest;

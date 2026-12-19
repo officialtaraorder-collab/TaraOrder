@@ -4,7 +4,9 @@ import {
   OUTSIDE_CAFE_COPY,
   PENDING_DEVICE_LIMIT_COPY,
   validateDistance,
+  validateNickname,
   validatePendingDeviceLimit,
+  validateTurnstileToken,
 } from "@/lib/order-validation";
 
 describe("order validation", () => {
@@ -27,5 +29,17 @@ describe("order validation", () => {
   it("provides a non-hostile pending-device limit message", () => {
     expect(PENDING_DEVICE_LIMIT_COPY).toContain("2");
     expect(PENDING_DEVICE_LIMIT_COPY).toContain("15 minutes");
+  });
+
+  it("limits nicknames to 15 characters", () => {
+    expect(validateNickname("Maria")).toBe(true);
+    expect(validateNickname("123456789012345")).toBe(true);
+    expect(validateNickname("1234567890123456")).toBe(false);
+    expect(validateNickname("   ")).toBe(false);
+  });
+
+  it("requires a Turnstile token for checkout", () => {
+    expect(validateTurnstileToken("turnstile-response")).toBe(true);
+    expect(validateTurnstileToken("")).toBe(false);
   });
 });
