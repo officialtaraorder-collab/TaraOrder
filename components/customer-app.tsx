@@ -118,10 +118,7 @@ export default function CustomerApp() {
         groups={sampleModifierGroups}
         options={sampleModifierOptions}
         onClose={() => setSelectedItem(null)}
-        onAdd={(line) => {
-          addModifiedLine(line);
-          setSelectedItem(null);
-        }}
+        onAdd={addModifiedLine}
       />
 
       <CartPill

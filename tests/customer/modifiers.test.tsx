@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ModifierSheet } from "@/components/customer/modifier-sheet";
@@ -81,5 +81,40 @@ describe("modifier sheet", () => {
         selectedModifierIds: ["opt-iced", "opt-oat", "opt-extra-shot"],
       }),
     );
+  });
+
+  it("keeps add success visible before closing 650 ms after onAdd", () => {
+    vi.useFakeTimers();
+    const onAdd = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ModifierSheet
+        open
+        item={sampleMenuItems[0]}
+        groups={sampleModifierGroups}
+        options={sampleModifierOptions}
+        onClose={onClose}
+        onAdd={onAdd}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Iced" }));
+    fireEvent.click(screen.getByRole("button", { name: "Oat milk" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add · ₱190" }));
+
+    expect(onAdd).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Added" })).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(649);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    vi.useRealTimers();
   });
 });

@@ -80,7 +80,10 @@ export function ModifierSheet({
       selectedModifierIds: selections,
       station: activeItem.station,
     });
-    window.setTimeout(() => setAdded(false), 650);
+    window.setTimeout(() => {
+      setAdded(false);
+      closeSheet();
+    }, 650);
   }
 
   return (

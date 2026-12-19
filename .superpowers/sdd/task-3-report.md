@@ -50,3 +50,37 @@
 ## Status
 
 DONE
+
+## Fix Round: Modifier Sheet Add Lifecycle
+
+### Root Cause
+
+`ModifierSheet` owned the 650 ms checkmark morph, but `CustomerApp` closed the sheet from
+the `onAdd` callback immediately. This removed the success state before the settle timer
+could complete.
+
+### Fix
+
+- Removed the immediate `setSelectedItem(null)` close from `CustomerApp`'s modified-line
+  `onAdd` callback.
+- Updated `ModifierSheet` so, after `onAdd`, the checkmark remains visible and `closeSheet`
+  runs once in the existing 650 ms timeout.
+- Added a fake-timer test proving `onAdd` is called first, `onClose` remains untouched at
+  649 ms, and `onClose` runs exactly once at 650 ms.
+
+### Verification
+
+1. `npm test -- tests/customer/modifiers.test.tsx tests/customer/cart.test.tsx`
+   - PASS
+   - 2 test files passed, 8 tests passed.
+2. `npm run lint`
+   - PASS
+   - `eslint .` completed with no errors or warnings.
+3. `npm run build`
+   - PASS
+   - Next.js compiled successfully, TypeScript completed, and `/` plus
+     `/manifest.webmanifest` were prerendered successfully.
+
+### Fix Commit
+
+- Parent report commit: `31fa64bd07954c04902a26a184f42c0e2c5d253b`
