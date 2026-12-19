@@ -1,0 +1,20 @@
+import type { MetadataRoute } from "next";
+
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: "TaraOrder",
+    short_name: "TaraOrder",
+    description: "Order from the café menu.",
+    start_url: "/",
+    display: "standalone",
+    background_color: "#FAF9F6",
+    theme_color: "#FAF9F6",
+    icons: [
+      {
+        src: "/icon.svg",
+        sizes: "any",
+        type: "image/svg+xml",
+      },
+    ],
+  };
+}
