@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LiveStatus } from "@/components/customer/live-status";
 import { StoryCard } from "@/components/customer/story-card";
+import {
+  readLastReceipt,
+  saveLastReceipt,
+} from "@/lib/receipt-storage";
 import { renderStoryCard, shareStoryImage } from "@/lib/story-share";
 
 vi.mock("html-to-image", () => ({
@@ -128,6 +132,41 @@ describe("story cards", () => {
 
     expect(screen.getByRole("button", { name: "Save story card" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Share story card" })).toBeInTheDocument();
+  });
+
+  it("wires matching local receipt data into the live story card", () => {
+    window.localStorage.clear();
+    saveLastReceipt({
+      shopName: "Tara Corner",
+      orderNumber: "A-104",
+      dateTime: "2026-12-19T14:41:51+08:00",
+      nickname: "Avery",
+      lines,
+      total: 180,
+      vibe: "Cozy",
+    });
+
+    const receipt = readLastReceipt("A-104");
+    expect(receipt).not.toBeNull();
+
+    render(
+      <LiveStatus
+        status="received"
+        shopName={receipt?.shopName}
+        orderNumber={receipt?.orderNumber}
+        dateTime={receipt?.dateTime}
+        nickname={receipt?.nickname}
+        lines={receipt?.lines}
+        vibe={receipt?.vibe}
+      />,
+    );
+
+    expect(screen.getByText("Tara Corner")).toBeInTheDocument();
+    expect(screen.getByText(/A-104/)).toBeInTheDocument();
+    expect(screen.getByText(/Avery/)).toBeInTheDocument();
+    expect(screen.getByText("Espresso")).toBeInTheDocument();
+    expect(screen.getByText(/Dec 19, 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Cozy/)).toBeInTheDocument();
   });
 
   it("runs save and share actions when buttons are pressed", () => {

@@ -88,3 +88,28 @@ Generated static pages successfully
 ## Concerns
 
 None.
+
+## Fix Round 1
+
+### Status
+
+DONE
+
+### What changed
+
+- Added a shared local receipt storage adapter in `lib/receipt-storage.ts`, keyed by `taraorder:last-order`.
+- `components/customer-app.tsx` writes the completed checkout receipt, including shop name, order number, date/time, nickname, itemized lines, total, and vibe.
+- `app/order/[id]/page.tsx` now reads the stored receipt and only exposes it when the route order ID matches the receipt order number.
+- Live status and the thermal receipt on the customer live surface receive the real receipt fields.
+- Added a receipt-to-`LiveStatus`/story-card regression test in `tests/customer/story-card.test.tsx`.
+
+### Verification
+
+- Targeted story-card test: 9 tests passed.
+- Full test suite: 36 tests passed.
+- Lint: passed with no warnings or errors.
+- Production build: passed.
+
+### Commit
+
+Fix round commit recorded in the worktree git history.

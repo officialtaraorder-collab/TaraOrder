@@ -1,12 +1,40 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
 import { ThermalReceipt } from "@/components/customer/thermal-receipt";
 import { LiveStatus } from "@/components/customer/live-status";
+import {
+  readLastReceipt,
+  type LocalReceipt,
+} from "@/lib/receipt-storage";
 
-export default async function OrderPage({
+export default function OrderPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
+  const { id } = use(params);
+  const [receipt, setReceipt] = useState<LocalReceipt | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setReceipt(readLastReceipt(id));
+    });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const resolvedReceipt: LocalReceipt = receipt ?? {
+    shopName: "TaraOrder",
+    orderNumber: id,
+    dateTime: "",
+    nickname: "",
+    lines: [],
+    total: 0,
+    vibe: "Good vibes",
+  };
 
   return (
     <main
@@ -22,11 +50,11 @@ export default async function OrderPage({
       }}
     >
       <ThermalReceipt
-        orderNumber={id}
-        table="Table"
-        nickname=""
-        lines={[]}
-        total={0}
+        orderNumber={resolvedReceipt.orderNumber}
+        table={resolvedReceipt.table}
+        nickname={resolvedReceipt.nickname}
+        lines={resolvedReceipt.lines}
+        total={resolvedReceipt.total}
         status="received"
       />
       <div
@@ -41,12 +69,12 @@ export default async function OrderPage({
       >
         <LiveStatus
           status="received"
-          shopName="TaraOrder"
-          orderNumber={id}
-          dateTime={new Date()}
-          nickname=""
-          lines={[]}
-          vibe="Good vibes"
+          shopName={resolvedReceipt.shopName}
+          orderNumber={resolvedReceipt.orderNumber}
+          dateTime={resolvedReceipt.dateTime || undefined}
+          nickname={resolvedReceipt.nickname}
+          lines={resolvedReceipt.lines}
+          vibe={resolvedReceipt.vibe}
         />
       </div>
     </main>

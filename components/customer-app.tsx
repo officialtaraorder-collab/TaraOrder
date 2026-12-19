@@ -17,6 +17,7 @@ import {
   sampleModifierOptions,
 } from "@/lib/sample-data";
 import { addCartLine } from "@/lib/cart";
+import { saveLastReceipt } from "@/lib/receipt-storage";
 import {
   getVisibleMenuItems,
   type CartLine,
@@ -191,6 +192,18 @@ export default function CustomerApp() {
           setPendingCount((count) => count + 1);
           setCheckoutOpen(false);
           setReceipt({ request });
+          const lines = request.lines ?? cart;
+          const total = request.total ?? cartTotal;
+          saveLastReceipt({
+            shopName: "TaraOrder",
+            orderNumber: "A-104",
+            dateTime: new Date().toISOString(),
+            nickname: request.nickname,
+            table: request.table,
+            lines,
+            total,
+            vibe: "Good vibes",
+          });
         }}
       />
 
@@ -232,7 +245,15 @@ export default function CustomerApp() {
                 border: "1px solid var(--border)",
               }}
             >
-              <LiveStatus status="received" />
+              <LiveStatus
+                status="received"
+                shopName="TaraOrder"
+                orderNumber="A-104"
+                dateTime={new Date()}
+                nickname={receipt.request.nickname}
+                lines={receipt.request.lines ?? cart}
+                vibe="Good vibes"
+              />
             </div>
           </div>
         </motion.div>
