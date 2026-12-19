@@ -187,6 +187,106 @@ DONE
 
 No live Supabase deployment or database execution was available; verification remains source-contract, unit-test, lint, and build-time validation.
 
+# Fix Round 7
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. Edge pending-limit and pending-window settings now require positive integer values.
+2. The SQL trigger applies matching fallback behavior for missing, invalid, fractional, zero, and negative values.
+
+## Verification
+
+- Pending settings contract: 13 tests passed.
+- `npm test`: 8 test files passed, 55 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+# Fix Round 8
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. SQL pending settings now handle both invalid text and PostgreSQL integer out-of-range exceptions.
+2. The trigger falls back to 2 pending orders or 15 minutes instead of aborting order creation.
+
+## Verification
+
+- Out-of-range settings contract: 13 tests passed.
+- `npm test`: 8 test files passed, 55 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+# Fix Round 9
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. Edge pending-limit and pending-window settings now reject values above PostgreSQL's 32-bit integer maximum.
+2. Out-of-range values match the SQL trigger fallback behavior.
+
+## Verification
+
+- PostgreSQL integer-bound contract: 13 tests passed.
+- `npm test`: 8 test files passed, 55 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+# Fix Round 6
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. GPS fields are optional in the Edge checkout contract and required only when geofencing is enabled.
+2. The atomic RPC owns order-item order IDs and receives no client `order_id`.
+3. Checkout pending-limit messaging accepts configurable limits and wait windows.
+4. The SQL trigger normalizes both wrapped and raw JSONB setting values.
+5. The Edge Function rejects inactive modifier groups in addition to unavailable options.
+
+## Verification
+
+- Final consistency contract: 13 tests passed.
+- `npm test`: 8 test files passed, 54 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+No live Supabase deployment or database execution was available; verification remains source-contract, unit-test, lint, and build-time validation.
+
+# Fix Round 5
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. Checkout geofencing is opt-in and no longer uses fixed café coordinates; the Edge Function enforces geofencing only when `geofence_enabled` is true.
+2. Edge Function pending-device queries and the database trigger both use `pending_device_minutes` for windowed counts.
+3. Order and order-item writes now use the `create_order_atomic` SQL RPC so an item failure rolls back the order insert.
+4. Order items now persist `selected_modifier_ids` plus a JSON modifier snapshot containing ID, name, and purchase-time price delta.
+
+## Verification
+
+- Red test: the whole-branch security contract assertions failed before implementation.
+- Targeted security tests: 2 test files passed, 20 tests passed.
+- `npm test`: 8 test files passed, 53 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+No live Supabase deployment or database execution was available; verification remains source-contract, unit-test, lint, and build-time validation.
+
 # Fix Round 4
 
 ## Status

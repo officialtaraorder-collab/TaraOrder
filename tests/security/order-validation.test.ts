@@ -25,7 +25,8 @@ describe("order validation", () => {
   });
 
   it("allows at most two pending device orders", () => {
-    expect(validatePendingDeviceLimit(2)).toBe(true);
+    expect(validatePendingDeviceLimit(1)).toBe(true);
+    expect(validatePendingDeviceLimit(2)).toBe(false);
     expect(validatePendingDeviceLimit(3)).toBe(false);
   });
 

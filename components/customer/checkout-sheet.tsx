@@ -9,7 +9,6 @@ import {
   createOrderRequest,
   LOCATION_ACCESS_REQUIRED_COPY,
   OUTSIDE_CAFE_COPY,
-  PENDING_DEVICE_LIMIT_COPY,
   validateDistance,
   validatePendingDeviceLimit,
   validateSignedTableToken,
@@ -30,7 +29,10 @@ interface CheckoutSheetProps {
   qrToken?: string;
   deviceId?: string;
   pendingCount?: number;
+  pendingLimit?: number;
+  pendingMinutes?: number;
   outsideRadius?: boolean;
+  geofenceEnabled?: boolean;
   shopLat?: number;
   shopLng?: number;
   radiusMeters?: number;
@@ -68,10 +70,13 @@ export function CheckoutSheet({
   qrToken,
   deviceId,
   pendingCount = 0,
+  pendingLimit = 2,
+  pendingMinutes = 15,
   outsideRadius,
-  shopLat = 14.5995,
-  shopLng = 120.9842,
-  radiusMeters = 100,
+  geofenceEnabled = false,
+  shopLat,
+  shopLng,
+  radiusMeters,
   onClose,
   onDismiss,
   onPlaceOrder,
@@ -93,8 +98,8 @@ export function CheckoutSheet({
   const [locationMessage, setLocationMessage] = useState(() =>
     outsideRadius
       ? OUTSIDE_CAFE_COPY
-      : !validatePendingDeviceLimit(pendingCount)
-        ? PENDING_DEVICE_LIMIT_COPY
+      : !validatePendingDeviceLimit(pendingCount, pendingLimit)
+        ? `You already have ${pendingLimit} pending orders. Please wait ${pendingMinutes} minutes before placing another.`
         : "",
   );
   const [placing, setPlacing] = useState(false);
@@ -123,8 +128,10 @@ export function CheckoutSheet({
       setLocationMessage(OUTSIDE_CAFE_COPY);
       return;
     }
-    if (!validatePendingDeviceLimit(pendingCount)) {
-      setLocationMessage(PENDING_DEVICE_LIMIT_COPY);
+    if (!validatePendingDeviceLimit(pendingCount, pendingLimit)) {
+      setLocationMessage(
+        `You already have ${pendingLimit} pending orders. Please wait ${pendingMinutes} minutes before placing another.`,
+      );
       return;
     }
     if (!validateSignedTableToken(resolvedToken)) {
@@ -138,8 +145,12 @@ export function CheckoutSheet({
 
     const finish = (gpsLat?: number, gpsLng?: number) => {
       if (
+        geofenceEnabled &&
         typeof gpsLat === "number" &&
         typeof gpsLng === "number" &&
+        typeof shopLat === "number" &&
+        typeof shopLng === "number" &&
+        typeof radiusMeters === "number" &&
         !validateDistance(
           gpsLat,
           gpsLng,
@@ -183,7 +194,9 @@ export function CheckoutSheet({
       }, 650);
     };
 
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
+    if (!geofenceEnabled) {
+      finish();
+    } else if (typeof navigator !== "undefined" && navigator.geolocation) {
       try {
         navigator.geolocation.getCurrentPosition(
           (position) =>

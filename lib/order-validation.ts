@@ -96,8 +96,16 @@ export function validateDistance(
   return distance <= radiusMeters;
 }
 
-export function validatePendingDeviceLimit(pendingCount: number): boolean {
-  return Number.isFinite(pendingCount) && pendingCount <= 2;
+export function validatePendingDeviceLimit(
+  pendingCount: number,
+  pendingLimit = 2,
+): boolean {
+  return (
+    Number.isFinite(pendingCount) &&
+    Number.isFinite(pendingLimit) &&
+    pendingLimit >= 1 &&
+    pendingCount < pendingLimit
+  );
 }
 
 export function validateSignedTableToken(token?: string): boolean {

@@ -120,6 +120,10 @@ describe("checkout flow", () => {
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
+        geofenceEnabled
+        shopLat={14.5995}
+        shopLng={120.9842}
+        radiusMeters={100}
         onPlaceOrder={onPlaceOrder}
         onComplete={onComplete}
       />,
@@ -175,6 +179,10 @@ describe("checkout flow", () => {
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
+        geofenceEnabled
+        shopLat={14.5995}
+        shopLng={120.9842}
+        radiusMeters={100}
         onPlaceOrder={onPlaceOrder}
       />,
     );
@@ -205,6 +213,10 @@ describe("checkout flow", () => {
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
+        geofenceEnabled
+        shopLat={14.5995}
+        shopLng={120.9842}
+        radiusMeters={100}
         onPlaceOrder={onPlaceOrder}
       />,
     );

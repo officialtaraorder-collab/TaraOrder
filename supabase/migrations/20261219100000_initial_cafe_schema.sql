@@ -88,7 +88,8 @@ create table if not exists public.order_items (
       and line_total_cents = unit_price_cents * quantity
     ),
   station text not null check (station in ('kitchen', 'bar', 'both')),
-  selected_modifier_ids uuid[] not null default '{}'::uuid[]
+  selected_modifier_ids uuid[] not null default '{}'::uuid[],
+  selected_modifiers jsonb not null default '[]'::jsonb
 );
 
 create index if not exists idx_categories_active_sort
@@ -119,21 +120,44 @@ set search_path = public
 as $$
 declare
   pending_limit integer := 2;
+  pending_minutes integer := 15;
   pending_count integer;
   configured_value text;
+  pending_minutes_value text;
 begin
   perform pg_advisory_xact_lock(hashtextextended(coalesce(new.device_id, ''), 0));
   if new.status in ('pending', 'approved', 'preparing', 'ready') then
-    select value->>'value'
+    select coalesce(value->>'value', trim(both '"' from value::text))
       into configured_value
       from public.settings
       where key = 'pending_device_limit';
 
     if configured_value is not null then
       begin
-        pending_limit := greatest(1, configured_value::integer);
-      exception when invalid_text_representation then
+        pending_limit := configured_value::integer;
+        if pending_limit < 1 then
+          pending_limit := 2;
+        end if;
+      exception
+        when invalid_text_representation or numeric_value_out_of_range then
         pending_limit := 2;
+      end;
+    end;
+
+    select coalesce(value->>'value', trim(both '"' from value::text))
+      into pending_minutes_value
+      from public.settings
+      where key = 'pending_device_minutes';
+
+    if pending_minutes_value is not null then
+      begin
+        pending_minutes := pending_minutes_value::integer;
+        if pending_minutes < 1 then
+          pending_minutes := 15;
+        end if;
+      exception
+        when invalid_text_representation or numeric_value_out_of_range then
+        pending_minutes := 15;
       end;
     end;
 
@@ -142,6 +166,7 @@ begin
       from public.orders
       where device_id = new.device_id
         and status in ('pending', 'approved', 'preparing', 'ready')
+        and created_at >= now() - make_interval(mins => pending_minutes)
         and (tg_op = 'INSERT' or id <> new.id);
 
     if pending_count >= pending_limit then
@@ -157,6 +182,81 @@ drop trigger if exists enforce_pending_order_device_limit on public.orders;
 create trigger enforce_pending_order_device_limit
 before insert or update of device_id, status on public.orders
 for each row execute function public.enforce_pending_order_device_limit();
+
+create or replace function public.create_order_atomic(p_order jsonb, p_items jsonb)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  order_id uuid;
+  item jsonb;
+begin
+  perform pg_advisory_xact_lock(
+    hashtextextended(coalesce(p_order->>'device_id', ''), 0)
+  );
+
+  insert into public.orders (
+    table_name,
+    signed_table_token_hash,
+    nickname,
+    payment_method,
+    daily_pin_hash,
+    device_id,
+    gps_lat,
+    gps_lng,
+    turnstile_verified,
+    status,
+    total_cents
+  )
+  values (
+    p_order->>'table_name',
+    p_order->>'signed_table_token_hash',
+    p_order->>'nickname',
+    p_order->>'payment_method',
+    p_order->>'daily_pin_hash',
+    p_order->>'device_id',
+    nullif(p_order->>'gps_lat', '')::double precision,
+    nullif(p_order->>'gps_lng', '')::double precision,
+    coalesce((p_order->>'turnstile_verified')::boolean, false),
+    coalesce(p_order->>'status', 'pending'),
+    (p_order->>'total_cents')::bigint
+  )
+  returning id into order_id;
+
+  for item in select * from jsonb_array_elements(p_items)
+  loop
+    insert into public.order_items (
+      order_id,
+      menu_item_id,
+      quantity,
+      unit_price_cents,
+      line_total_cents,
+      station,
+      selected_modifier_ids,
+      selected_modifiers
+    )
+    values (
+      order_id,
+      (item->>'menu_item_id')::uuid,
+      (item->>'quantity')::integer,
+      (item->>'unit_price_cents')::bigint,
+      (item->>'line_total_cents')::bigint,
+      item->>'station',
+      coalesce(
+        array(
+          select jsonb_array_elements_text(item->'selected_modifier_ids')
+        )::uuid[],
+        '{}'::uuid[]
+      ),
+      coalesce(item->'selected_modifiers', '[]'::jsonb)
+    );
+  end loop;
+
+  return order_id;
+end;
+$$;
 
 alter table public.settings enable row level security;
 alter table public.categories enable row level security;
@@ -175,6 +275,7 @@ using (
     'cafe_name',
     'cafe_lat',
     'cafe_lng',
+    'geofence_enabled',
     'geofence_radius_meters',
     'turnstile_site_key',
     'theme',
@@ -251,3 +352,6 @@ grant all on table public.orders to service_role;
 grant all on table public.order_items to service_role;
 
 grant usage on schema public to anon, authenticated, service_role;
+
+revoke execute on function public.create_order_atomic(jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.create_order_atomic(jsonb, jsonb) to service_role;

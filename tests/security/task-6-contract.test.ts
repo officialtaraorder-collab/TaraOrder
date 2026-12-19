@@ -97,6 +97,49 @@ describe("Task 6 server and route contracts", () => {
     expect(types).toContain("export type CentAmount");
   });
 
+  it("makes geofencing opt-in and windowed pending limits", () => {
+    const checkout = read("components/customer/checkout-sheet.tsx");
+    const edge = read("supabase/functions/validate-order/index.ts");
+    const sql = read("supabase/migrations/20261219100000_initial_cafe_schema.sql");
+
+    expect(checkout).not.toMatch(/shopLat\s*=\s*14\.5995/);
+    expect(checkout).toContain("geofenceEnabled");
+    expect(edge).toContain("geofence_enabled");
+    expect(edge).toContain("pending_device_minutes");
+    expect(sql).toContain("pending_device_minutes");
+    expect(sql).toMatch(/created_at\s*>=/);
+  });
+
+  it("creates orders atomically with modifier snapshots", () => {
+    const sql = read("supabase/migrations/20261219100000_initial_cafe_schema.sql");
+    const edge = read("supabase/functions/validate-order/index.ts");
+
+    expect(sql).toContain("create_order_atomic");
+    expect(sql).toContain("selected_modifiers");
+    expect(sql).toMatch(/jsonb/);
+    expect(edge).toContain("/rpc/create_order_atomic");
+  });
+
+  it("allows geofence-optional GPS and server-owned atomic order items", () => {
+    const edge = read("supabase/functions/validate-order/index.ts");
+
+    expect(edge).toMatch(/gpsLat\?: number/);
+    expect(edge).toMatch(/gpsLng\?: number/);
+    expect(edge).not.toContain("order_id: orderId");
+  });
+
+  it("normalizes setting JSON and rejects inactive modifier groups", () => {
+    const sql = read("supabase/migrations/20261219100000_initial_cafe_schema.sql");
+    const edge = read("supabase/functions/validate-order/index.ts");
+
+    expect(sql).toMatch(/coalesce\([^;]*value->>'value'[^;]*value::text/);
+    expect(edge).toContain("is_active");
+    expect(edge).toMatch(/Number\.isInteger\(configuredPendingLimit\)/);
+    expect(edge).toMatch(/Number\.isInteger\(configuredPendingMinutes\)/);
+    expect(sql).toMatch(/numeric_value_out_of_range/);
+    expect(edge).toContain("2147483647");
+  });
+
   it("exposes the protected KDS filter shell", () => {
     const source = read("app/kds/page.tsx");
 
