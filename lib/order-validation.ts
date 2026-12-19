@@ -1,0 +1,145 @@
+import type { CartLine } from "@/lib/types";
+
+export const OUTSIDE_CAFE_COPY =
+  "Looks like you're not at the café yet. Head over to place your order.";
+
+export const PENDING_DEVICE_LIMIT_COPY =
+  "You already have 2 pending orders. Please wait 15 minutes before placing another.";
+
+export type PaymentMethod = "cash" | "pay-first";
+
+export interface CheckoutRequest {
+  table: string;
+  nickname: string;
+  paymentMethod: PaymentMethod;
+  pin: string;
+  deviceId: string;
+  lines?: readonly CartLine[];
+  total?: number;
+  gpsLat?: number;
+  gpsLng?: number;
+  signedTableToken?: string;
+  turnstileToken?: string;
+}
+
+export interface CreateOrderRequestInput {
+  table: string | number;
+  nickname: string;
+  paymentMethod: PaymentMethod;
+  pin: string;
+  deviceId: string;
+  lines?: readonly CartLine[];
+  total?: number;
+  gpsLat?: number;
+  gpsLng?: number;
+  signedTableToken?: string;
+  turnstileToken?: string;
+}
+
+export function validateSignedQrToken(token?: string): boolean {
+  return validateSignedTableToken(token);
+}
+
+export function validateOrderTotal(
+  clientTotal: number,
+  serverTotal: number,
+): boolean {
+  return (
+    Number.isFinite(clientTotal) &&
+    Number.isFinite(serverTotal) &&
+    Math.abs(clientTotal - serverTotal) < Number.EPSILON
+  );
+}
+
+function toRadians(value: number): number {
+  return (value * Math.PI) / 180;
+}
+
+export function validateDistance(
+  lat: number,
+  lng: number,
+  shopLat: number,
+  shopLng: number,
+  radiusMeters: number,
+): boolean {
+  if (![lat, lng, shopLat, shopLng, radiusMeters].every(Number.isFinite)) {
+    return false;
+  }
+
+  const earthRadiusMeters = 6_371_000;
+  const latitudeDelta = toRadians(shopLat - lat);
+  const longitudeDelta = toRadians(shopLng - lng);
+  const a =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(toRadians(lat)) *
+      Math.cos(toRadians(shopLat)) *
+      Math.sin(longitudeDelta / 2) ** 2;
+  const distance = 2 * earthRadiusMeters * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return distance <= radiusMeters;
+}
+
+export function validatePendingDeviceLimit(pendingCount: number): boolean {
+  return Number.isFinite(pendingCount) && pendingCount <= 2;
+}
+
+export function validateSignedTableToken(token?: string): boolean {
+  return typeof token === "string" && token.trim().length > 0;
+}
+
+export function validateDailyPin(pin?: string): boolean {
+  return typeof pin === "string" && /^\d{4,8}$/.test(pin);
+}
+
+export function createOrderRequest(
+  input: CreateOrderRequestInput,
+): CheckoutRequest;
+export function createOrderRequest(
+  table: string | number,
+  nickname: string,
+  paymentMethod: PaymentMethod,
+  pin: string,
+  deviceId: string,
+  lines?: readonly CartLine[],
+  total?: number,
+): CheckoutRequest;
+export function createOrderRequest(
+  inputOrTable: CreateOrderRequestInput | string | number,
+  nickname?: string,
+  paymentMethod?: PaymentMethod,
+  pin?: string,
+  deviceId?: string,
+  lines?: readonly CartLine[],
+  total?: number,
+): CheckoutRequest {
+  const input =
+    typeof inputOrTable === "object"
+      ? inputOrTable
+      : {
+          table: inputOrTable,
+          nickname: nickname ?? "",
+          paymentMethod: paymentMethod ?? "cash",
+          pin: pin ?? "",
+          deviceId: deviceId ?? "",
+          lines,
+          total,
+        };
+
+  return {
+    table: String(input.table),
+    nickname: input.nickname.slice(0, 15),
+    paymentMethod: input.paymentMethod,
+    pin: input.pin,
+    deviceId: input.deviceId,
+    ...(input.lines ? { lines: input.lines } : {}),
+    ...(typeof input.total === "number" ? { total: input.total } : {}),
+    ...(typeof input.gpsLat === "number" ? { gpsLat: input.gpsLat } : {}),
+    ...(typeof input.gpsLng === "number" ? { gpsLng: input.gpsLng } : {}),
+    ...(input.signedTableToken
+      ? { signedTableToken: input.signedTableToken }
+      : {}),
+    ...(input.turnstileToken
+      ? { turnstileToken: input.turnstileToken }
+      : {}),
+  };
+}

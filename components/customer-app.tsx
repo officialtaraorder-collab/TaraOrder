@@ -1,11 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import { CategoryTabs } from "@/components/customer/category-tabs";
 import { MenuList } from "@/components/customer/menu-list";
 import { ModifierSheet } from "@/components/customer/modifier-sheet";
 import { CartPill } from "@/components/customer/cart-pill";
 import { CartSheet } from "@/components/customer/cart-sheet";
+import { CheckoutSheet } from "@/components/customer/checkout-sheet";
+import { ThermalReceipt } from "@/components/customer/thermal-receipt";
+import { LiveStatus } from "@/components/customer/live-status";
 import {
   sampleCategories,
   sampleMenuItems,
@@ -24,6 +28,43 @@ export default function CustomerApp() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [table] = useState(() => {
+    if (typeof window === "undefined") return "Table";
+    const tableParam = new URLSearchParams(window.location.search).get("table");
+    return tableParam ? `Table ${tableParam}` : "Table";
+  });
+  const [signedTableToken] = useState<string | undefined>(() => {
+    if (typeof window === "undefined") return undefined;
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get("token") ??
+      params.get("tableToken") ??
+      params.get("qr") ??
+      undefined
+    );
+  });
+  const [receipt, setReceipt] = useState<{
+    request: {
+      table: string;
+      nickname: string;
+      paymentMethod: "cash" | "pay-first";
+      pin: string;
+      deviceId: string;
+      lines?: readonly CartLine[];
+      total?: number;
+    };
+  } | null>(null);
+
+  useEffect(() => {
+    const openCheckout = () => {
+      setCartOpen(false);
+      setCheckoutOpen(true);
+    };
+    window.addEventListener("taraorder:checkout", openCheckout);
+    return () =>
+      window.removeEventListener("taraorder:checkout", openCheckout);
+  }, []);
 
   const visibleItems = getVisibleMenuItems(
     sampleCategories,
@@ -137,6 +178,62 @@ export default function CustomerApp() {
         onQuantityChange={changeQuantity}
         onRemove={removeLine}
       />
+
+      <CheckoutSheet
+        open={checkoutOpen}
+        lines={cart}
+        table={table}
+        signedTableToken={signedTableToken}
+        onClose={() => setCheckoutOpen(false)}
+        onPlaceOrder={(request) => {
+          setCheckoutOpen(false);
+          setReceipt({ request });
+        }}
+      />
+
+      {receipt ? (
+        <motion.div
+          role="region"
+          aria-label="Order confirmation"
+          initial={{ y: "100%", opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ type: "spring", damping: 30, stiffness: 300 }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 80,
+            background: "rgba(20,20,19,0.38)",
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            paddingTop: "10vh",
+            overflowY: "auto",
+          }}
+        >
+          <div style={{ width: "100%", paddingBottom: 32 }}>
+            <ThermalReceipt
+              orderNumber="A-104"
+              table={receipt.request.table}
+              nickname={receipt.request.nickname}
+              lines={receipt.request.lines ?? cart}
+              total={receipt.request.total ?? cartTotal}
+              status="received"
+            />
+            <div
+              style={{
+                width: "min(360px, calc(100vw - 32px))",
+                margin: "18px auto 0",
+                padding: "16px",
+                borderRadius: 16,
+                background: "var(--background)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              <LiveStatus status="received" />
+            </div>
+          </div>
+        </motion.div>
+      ) : null}
     </main>
   );
 }
