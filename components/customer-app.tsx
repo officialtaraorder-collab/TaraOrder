@@ -29,6 +29,7 @@ export default function CustomerApp() {
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [table] = useState(() => {
     if (typeof window === "undefined") return "Table";
     const tableParam = new URLSearchParams(window.location.search).get("table");
@@ -184,8 +185,10 @@ export default function CustomerApp() {
         lines={cart}
         table={table}
         signedTableToken={signedTableToken}
+        pendingCount={pendingCount}
         onClose={() => setCheckoutOpen(false)}
         onPlaceOrder={(request) => {
+          setPendingCount((count) => count + 1);
           setCheckoutOpen(false);
           setReceipt({ request });
         }}

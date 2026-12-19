@@ -6,6 +6,9 @@ export const OUTSIDE_CAFE_COPY =
 export const PENDING_DEVICE_LIMIT_COPY =
   "You already have 2 pending orders. Please wait 15 minutes before placing another.";
 
+export const LOCATION_ACCESS_REQUIRED_COPY =
+  "Location access is needed to place an order. Allow location access and try again.";
+
 export type PaymentMethod = "cash" | "pay-first";
 
 export interface CheckoutRequest {

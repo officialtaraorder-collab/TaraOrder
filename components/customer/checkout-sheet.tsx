@@ -7,6 +7,7 @@ import type { CartLine } from "@/lib/types";
 import { formatPrice } from "@/lib/types";
 import {
   createOrderRequest,
+  LOCATION_ACCESS_REQUIRED_COPY,
   OUTSIDE_CAFE_COPY,
   PENDING_DEVICE_LIMIT_COPY,
   validateDistance,
@@ -99,11 +100,13 @@ export function CheckoutSheet({
   const [placing, setPlacing] = useState(false);
   const [placed, setPlaced] = useState(false);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const checkmarkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeSheet = onClose ?? onDismiss ?? (() => undefined);
 
   useEffect(() => {
     return () => {
       if (settleTimer.current) clearTimeout(settleTimer.current);
+      if (checkmarkTimer.current) clearTimeout(checkmarkTimer.current);
     };
   }, []);
 
@@ -171,30 +174,28 @@ export function CheckoutSheet({
       settleTimer.current = setTimeout(() => {
         setPlacing(false);
         setPlaced(true);
-        onPlaceOrder?.(request);
-        onCheckout?.(request);
-        onSubmit?.(request);
-        onComplete?.(request);
+        checkmarkTimer.current = setTimeout(() => {
+          onPlaceOrder?.(request);
+          onCheckout?.(request);
+          onSubmit?.(request);
+          onComplete?.(request);
+        }, 450);
       }, 650);
     };
 
     if (typeof navigator !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) =>
-          finish(position.coords.latitude, position.coords.longitude),
-        () => {
-          if (outsideRadius) {
-            setLocationMessage(OUTSIDE_CAFE_COPY);
-          } else {
-            setLocationMessage(
-              "We couldn't access your location. Allow location access and try again.",
-            );
-          }
-        },
-        { enableHighAccuracy: true, timeout: 8000 },
-      );
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (position) =>
+            finish(position.coords.latitude, position.coords.longitude),
+          () => setLocationMessage(LOCATION_ACCESS_REQUIRED_COPY),
+          { enableHighAccuracy: true, timeout: 8000 },
+        );
+      } catch {
+        setLocationMessage(LOCATION_ACCESS_REQUIRED_COPY);
+      }
     } else {
-      finish();
+      setLocationMessage(LOCATION_ACCESS_REQUIRED_COPY);
     }
   }
 

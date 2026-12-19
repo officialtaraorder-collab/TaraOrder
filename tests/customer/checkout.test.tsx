@@ -20,6 +20,19 @@ describe("checkout flow", () => {
   it("collects nickname, PIN, payment choice, table, and device ID", () => {
     vi.useFakeTimers();
     const onPlaceOrder = vi.fn();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success) =>
+          success({
+            coords: {
+              latitude: 14.5995,
+              longitude: 120.9842,
+            },
+          }),
+        ),
+      },
+    });
     render(
       <CheckoutSheet
         open
@@ -42,7 +55,7 @@ describe("checkout flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pay first" }));
     fireEvent.click(screen.getByRole("button", { name: /place order/i }));
     act(() => {
-      vi.advanceTimersByTime(650);
+      vi.advanceTimersByTime(1100);
     });
 
     expect(onPlaceOrder).toHaveBeenCalledWith(
@@ -55,6 +68,158 @@ describe("checkout flow", () => {
       }),
     );
     vi.useRealTimers();
+  });
+
+  it("blocks checkout after three pending orders in the real pending-count flow", () => {
+    const onPlaceOrder = vi.fn();
+    render(
+      <CheckoutSheet
+        open
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        pendingCount={3}
+        onPlaceOrder={onPlaceOrder}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+    expect(
+      screen.getByText(
+        "You already have 2 pending orders. Please wait 15 minutes before placing another.",
+      ),
+    ).toBeTruthy();
+    expect(onPlaceOrder).not.toHaveBeenCalled();
+  });
+
+  it("holds the checkmark for at least 450 ms before completion callbacks", () => {
+    vi.useFakeTimers();
+    const onPlaceOrder = vi.fn();
+    const onComplete = vi.fn();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success) =>
+          success({
+            coords: {
+              latitude: 14.5995,
+              longitude: 120.9842,
+            },
+          }),
+        ),
+      },
+    });
+
+    render(
+      <CheckoutSheet
+        open
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        onPlaceOrder={onPlaceOrder}
+        onComplete={onComplete}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+    act(() => {
+      vi.advanceTimersByTime(649);
+    });
+    expect(screen.queryByLabelText("Order placed")).toBeNull();
+    expect(onPlaceOrder).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByLabelText("Order placed")).toBeTruthy();
+    expect(onPlaceOrder).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(449);
+    });
+    expect(onComplete).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onPlaceOrder).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("blocks checkout when geolocation is denied and shows a clear message", () => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((_success, error) =>
+          error({
+            code: 1,
+            message: "Permission denied",
+          }),
+        ),
+      },
+    });
+    const onPlaceOrder = vi.fn();
+
+    render(
+      <CheckoutSheet
+        open
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        onPlaceOrder={onPlaceOrder}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+    expect(
+      screen.getByText(
+        "Location access is needed to place an order. Allow location access and try again.",
+      ),
+    ).toBeTruthy();
+    expect(onPlaceOrder).not.toHaveBeenCalled();
+  });
+
+  it("blocks checkout when geolocation is unavailable", () => {
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: undefined,
+    });
+    const onPlaceOrder = vi.fn();
+
+    render(
+      <CheckoutSheet
+        open
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        onPlaceOrder={onPlaceOrder}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+    expect(
+      screen.getByText(
+        "Location access is needed to place an order. Allow location access and try again.",
+      ),
+    ).toBeTruthy();
+    expect(onPlaceOrder).not.toHaveBeenCalled();
   });
 
   it("shows exact geofence copy outside the cafe radius", () => {
