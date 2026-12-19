@@ -26,3 +26,27 @@
 
 ## Status
 DONE
+
+## Fix Round
+
+### Fix
+- Added a focused client component that registers `/sw.js` with `navigator.serviceWorker.register` only when `NODE_ENV` is `production`.
+- Mounted the registration component from `app/layout.tsx`.
+- Added `tests/customer/service-worker.test.tsx` to verify registration in production.
+
+### Covering tests and verification
+- `npm test -- tests/customer/menu.test.tsx`
+  - Result: PASS
+  - Output: `1 test file passed; 2 tests passed.`
+- `npm test -- tests/customer/service-worker.test.tsx`
+  - Result: PASS
+  - Output: `1 test file passed; 1 test passed.`
+- `npm run lint`
+  - Result: PASS
+  - Output: `eslint .` completed with no warnings or errors.
+- `npm run build`
+  - Result: PASS
+  - Output: Next.js production build compiled successfully, finished TypeScript, and generated `/`, `/_not-found`, and `/manifest.webmanifest`.
+
+### Commit
+- Fix commit: `c01afff fix: register customer PWA service worker`
