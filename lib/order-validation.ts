@@ -146,7 +146,15 @@ export function createOrderRequest(
     paymentMethod: input.paymentMethod,
     pin: input.pin,
     deviceId: input.deviceId,
-    ...(input.lines ? { lines: input.lines } : {}),
+    ...(input.lines
+      ? {
+          lines: input.lines.map((line) => ({
+            menuItemId: line.menuItemId,
+            quantity: line.quantity,
+            selectedModifierIds: [...line.selectedModifierIds],
+          })) as unknown as readonly CartLine[],
+        }
+      : {}),
     ...(typeof input.total === "number" ? { total: input.total } : {}),
     ...(typeof input.gpsLat === "number" ? { gpsLat: input.gpsLat } : {}),
     ...(typeof input.gpsLng === "number" ? { gpsLng: input.gpsLng } : {}),

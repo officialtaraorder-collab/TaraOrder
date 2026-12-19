@@ -119,3 +119,26 @@ Exit status: 0.
 - No Supabase project credentials or local Supabase CLI project were available, so the migration and Edge Function were not deployed or executed against a live database.
 - The signed-table format and environment names are intentionally contract-level; production deployment must configure `TABLE_SIGNING_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TURNSTILE_SECRET_KEY`, and the corresponding settings rows.
 - The route shells are intentionally placeholders and do not implement live staff authentication, CRUD mutations, realtime subscriptions, or fake credentials.
+
+# Fix Round 1
+
+## Status
+
+DONE
+
+## Findings addressed
+
+1. The Edge Function now rejects missing or malformed `daily_pin_hash` settings and compares the submitted PIN against a valid 64-character lowercase SHA-256 hash.
+2. Modifier validation now checks exact checkout-line keys, rejects duplicate modifier IDs, validates allowed membership and availability, and enforces required/min/max/single-group cardinality.
+3. Checkout serialization now sends only `menuItemId`, `quantity`, and `selectedModifierIds`; the Edge Function rejects unknown or incomplete line fields before reading IDs or modifiers.
+4. The pending-order trigger acquires `pg_advisory_xact_lock(hashtextextended(coalesce(new.device_id, ''), 0))` before its pending-count check.
+5. The schema requires `line_total_cents = unit_price_cents * quantity`, and the Edge Function derives and validates the same exact line total and order total.
+
+## Verification
+
+- Red test: the new Task 6 fix-contract assertions and checkout-line serialization test failed before implementation.
+- `npm test`: 8 test files passed, 47 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+
+No live Supabase deployment or database execution was available; verification remains source-contract and build-time validation.

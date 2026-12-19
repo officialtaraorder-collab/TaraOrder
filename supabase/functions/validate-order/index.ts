@@ -37,6 +37,13 @@ type ModifierRow = {
   is_available: boolean;
 };
 type ItemModifierRow = { item_id: string; group_id: string };
+type ModifierGroupRow = {
+  id: string;
+  selection_type: "single" | "multiple";
+  is_required: boolean;
+  min_selections: number;
+  max_selections: number;
+};
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -166,8 +173,49 @@ async function supabaseRequest(
 }
 
 function isCheckoutRequest(value: unknown): value is CheckoutRequest {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const request = value as Partial<CheckoutRequest>;
+  const requestKeys = Object.keys(request).sort();
+  const expectedRequestKeys = [
+    "deviceId",
+    "gpsLat",
+    "gpsLng",
+    "lines",
+    "nickname",
+    "paymentMethod",
+    "pin",
+    "signedTableToken",
+    "table",
+    "total",
+    "turnstileToken",
+  ];
+  if (
+    requestKeys.length !== expectedRequestKeys.length ||
+    requestKeys.some((key, index) => key !== expectedRequestKeys[index])
+  ) return false;
+  if (!Array.isArray(request.lines)) return false;
+  for (const line of request.lines) {
+    if (
+      typeof line !== "object" ||
+      line === null ||
+      Array.isArray(line)
+    ) return false;
+    const lineRecord = line as Record<string, unknown>;
+    const lineKeys = Object.keys(lineRecord).sort();
+    const expectedLineKeys = ["menuItemId", "quantity", "selectedModifierIds"];
+    if (
+      lineKeys.length !== expectedLineKeys.length ||
+      lineKeys.some((key, index) => key !== expectedLineKeys[index])
+    ) return false;
+    if (
+      typeof lineRecord.menuItemId !== "string" ||
+      typeof lineRecord.quantity !== "number" ||
+      !Array.isArray(lineRecord.selectedModifierIds) ||
+      !lineRecord.selectedModifierIds.every((modifierId) => typeof modifierId === "string")
+    ) return false;
+    const modifierIds = lineRecord.selectedModifierIds as string[];
+    if (new Set(modifierIds).size !== modifierIds.length) return false;
+  }
   return (
     typeof request.table === "string" &&
     typeof request.nickname === "string" &&
@@ -271,12 +319,15 @@ Deno.serve(async (request: Request) => {
   );
 
   const storedPinHash = settings.get("daily_pin_hash");
-  let submittedPinHash: string | undefined;
-  if (typeof storedPinHash === "string") {
-    submittedPinHash = await sha256Hex(checkout.pin);
-    if (submittedPinHash !== storedPinHash) {
-      return json({ error: "Invalid daily PIN" }, 403);
-    }
+  if (
+    typeof storedPinHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(storedPinHash)
+  ) {
+    return json({ error: "Missing or invalid daily PIN hash" }, 403);
+  }
+  const submittedPinHash = await sha256Hex(checkout.pin);
+  if (submittedPinHash !== storedPinHash) {
+    return json({ error: "Invalid daily PIN" }, 403);
   }
 
   const cafeLat = Number(settings.get("cafe_lat"));
@@ -296,7 +347,11 @@ Deno.serve(async (request: Request) => {
     return json({ error: "Outside cafe geofence" }, 403);
   }
 
-  const pendingLimit = Number(settings.get("pending_device_limit") ?? 2);
+  const configuredPendingLimit = Number(settings.get("pending_device_limit") ?? 2);
+  const pendingLimit =
+    Number.isFinite(configuredPendingLimit) && configuredPendingLimit >= 1
+      ? configuredPendingLimit
+      : 2;
   const pendingResponse = await supabaseRequest(
     `${supabaseUrl}/rest/v1/orders?select=id&device_id=eq.${encodeURIComponent(checkout.deviceId)}&status=in.(pending,approved,preparing,ready)`,
     serviceRoleKey,
@@ -305,7 +360,7 @@ Deno.serve(async (request: Request) => {
     return json({ error: "Unable to check pending orders" }, 500);
   }
   const pendingRows = await pendingResponse.json() as { id: string }[];
-  if (pendingRows.length >= (Number.isFinite(pendingLimit) ? pendingLimit : 2)) {
+  if (pendingRows.length >= pendingLimit) {
     return json({ error: "Pending order device limit reached" }, 429);
   }
 
@@ -334,7 +389,6 @@ Deno.serve(async (request: Request) => {
     if (!menuItem || !menuItem.is_active) {
       return json({ error: "Menu item unavailable" }, 409);
     }
-    serverTotalCents += menuItem.price_cents * line.quantity;
   }
 
   let modifierRows: ModifierRow[] = [];
@@ -364,27 +418,82 @@ Deno.serve(async (request: Request) => {
     return json({ error: "Unable to validate modifier membership" }, 500);
   }
   const itemModifiers = await itemModifierResponse.json() as ItemModifierRow[];
+  const allowedGroupIds = [...new Set(itemModifiers.map((entry) => entry.group_id))];
+  let modifierGroups: ModifierGroupRow[] = [];
+  if (allowedGroupIds.length > 0) {
+    const modifierGroupsResponse = await supabaseRequest(
+      `${supabaseUrl}/rest/v1/modifier_groups?select=id,selection_type,is_required,min_selections,max_selections&id=in.(${allowedGroupIds.join(",")})`,
+      serviceRoleKey,
+    );
+    if (!modifierGroupsResponse.ok) {
+      return json({ error: "Unable to validate modifier groups" }, 500);
+    }
+    modifierGroups = await modifierGroupsResponse.json() as ModifierGroupRow[];
+  }
+  const modifierGroupsById = new Map(modifierGroups.map((group) => [group.id, group]));
+
   for (const line of checkout.lines) {
-    const allowedGroupIds = new Set(
+    const lineAllowedGroupIds = new Set(
       itemModifiers
         .filter((entry) => entry.item_id === line.menuItemId)
         .map((entry) => entry.group_id),
     );
+    const lineModifierIds = line.selectedModifierIds ?? [];
+    if (new Set(lineModifierIds).size !== lineModifierIds.length) {
+      return json({ error: "Duplicate modifier selection" }, 400);
+    }
     for (const modifierId of line.selectedModifierIds ?? []) {
       const modifier = modifiersById.get(modifierId);
       if (!modifier) continue;
-      if (!allowedGroupIds.has(modifier.group_id)) {
+      if (!lineAllowedGroupIds.has(modifier.group_id)) {
         return json({ error: "Invalid modifier for menu item" }, 400);
+      }
+    }
+    for (const groupId of lineAllowedGroupIds) {
+      const group = modifierGroupsById.get(groupId);
+      if (!group) {
+        return json({ error: "Unable to validate modifier group" }, 500);
+      }
+      const selectedCount = lineModifierIds.filter((modifierId) => {
+        const modifier = modifiersById.get(modifierId);
+        return modifier?.group_id === groupId;
+      }).length;
+      const minimum = Math.max(
+        Number.isInteger(group.min_selections) ? group.min_selections : 0,
+        group.is_required ? 1 : 0,
+      );
+      const maximum = Math.max(
+        0,
+        Number.isInteger(group.max_selections) ? group.max_selections : 0,
+      );
+      if (
+        selectedCount < minimum ||
+        selectedCount > maximum ||
+        (group.selection_type === "single" && selectedCount > 1)
+      ) {
+        return json({ error: "Invalid modifier selection count" }, 400);
       }
     }
   }
 
   for (const line of checkout.lines) {
     const lineModifierIds = line.selectedModifierIds ?? [];
+    let lineModifiersTotal = 0;
     for (const modifierId of lineModifierIds) {
       const modifier = modifiersById.get(modifierId);
-      if (modifier) serverTotalCents += modifier.price_delta_cents * line.quantity;
+      if (modifier) lineModifiersTotal += modifier.price_delta_cents;
     }
+    const menuItem = menuById.get(line.menuItemId)!;
+    const unitPriceCents = menuItem.price_cents + lineModifiersTotal;
+    const lineTotalCents = unitPriceCents * line.quantity;
+    if (
+      !Number.isSafeInteger(unitPriceCents) ||
+      !Number.isSafeInteger(lineTotalCents) ||
+      lineTotalCents !== unitPriceCents * line.quantity
+    ) {
+      return json({ error: "Invalid order line total" }, 400);
+    }
+    serverTotalCents += lineTotalCents;
   }
 
   if (
@@ -406,7 +515,7 @@ Deno.serve(async (request: Request) => {
         signed_table_token_hash: signedTableTokenHash,
         nickname: checkout.nickname.trim(),
         payment_method: checkout.paymentMethod,
-        daily_pin_hash: submittedPinHash ?? null,
+        daily_pin_hash: submittedPinHash,
         device_id: checkout.deviceId,
         gps_lat: checkout.gpsLat,
         gps_lng: checkout.gpsLng,
@@ -431,12 +540,16 @@ Deno.serve(async (request: Request) => {
       return sum + (modifier?.price_delta_cents ?? 0);
     }, 0);
     const unitPrice = menuItem.price_cents + modifiersTotal;
+    const lineTotalCents = unitPrice * line.quantity;
+    if (lineTotalCents !== unitPrice * line.quantity) {
+      throw new Error("Invalid order line total");
+    }
     return {
       order_id: orderId,
       menu_item_id: line.menuItemId,
       quantity: line.quantity,
       unit_price_cents: unitPrice,
-      line_total_cents: unitPrice * line.quantity,
+      line_total_cents: lineTotalCents,
       station: menuItem.station,
       selected_modifier_ids: modifierIdsForLine,
     };

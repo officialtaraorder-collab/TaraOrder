@@ -7,6 +7,7 @@ import {
   validateNickname,
   validatePendingDeviceLimit,
   validateTurnstileToken,
+  createOrderRequest,
 } from "@/lib/order-validation";
 
 describe("order validation", () => {
@@ -41,5 +42,39 @@ describe("order validation", () => {
   it("requires a Turnstile token for checkout", () => {
     expect(validateTurnstileToken("turnstile-response")).toBe(true);
     expect(validateTurnstileToken("")).toBe(false);
+  });
+
+  it("serializes checkout lines with only the server contract fields", () => {
+    const request = createOrderRequest({
+      table: "12",
+      nickname: "Maria",
+      paymentMethod: "cash",
+      pin: "1234",
+      deviceId: "device-1",
+      lines: [
+        {
+          id: "line-1",
+          menuItemId: "item-1",
+          name: "Coffee",
+          quantity: 2,
+          unitPrice: 180,
+          selectedModifierIds: ["modifier-1"],
+          station: "bar",
+        },
+      ],
+      total: 360,
+      gpsLat: 14.5995,
+      gpsLng: 120.9842,
+      signedTableToken: "table.token",
+      turnstileToken: "turnstile",
+    });
+
+    expect(request.lines).toEqual([
+      {
+        menuItemId: "item-1",
+        quantity: 2,
+        selectedModifierIds: ["modifier-1"],
+      },
+    ]);
   });
 });

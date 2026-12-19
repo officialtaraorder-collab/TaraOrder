@@ -83,7 +83,10 @@ create table if not exists public.order_items (
   quantity integer not null check (quantity between 1 and 99),
   unit_price_cents bigint not null check (unit_price_cents >= 0),
   line_total_cents bigint not null
-    check (line_total_cents >= 0 and line_total_cents >= unit_price_cents),
+    check (
+      line_total_cents >= 0
+      and line_total_cents = unit_price_cents * quantity
+    ),
   station text not null check (station in ('kitchen', 'bar', 'both')),
   selected_modifier_ids uuid[] not null default '{}'::uuid[]
 );
@@ -119,6 +122,7 @@ declare
   pending_count integer;
   configured_value text;
 begin
+  perform pg_advisory_xact_lock(hashtextextended(coalesce(new.device_id, ''), 0));
   if new.status in ('pending', 'approved', 'preparing', 'ready') then
     select value->>'value'
       into configured_value

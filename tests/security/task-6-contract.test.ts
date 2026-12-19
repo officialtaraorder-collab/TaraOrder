@@ -51,6 +51,38 @@ describe("Task 6 server and route contracts", () => {
     }
   });
 
+  it("fails closed for an invalid or missing daily PIN hash", () => {
+    const source = read("supabase/functions/validate-order/index.ts");
+
+    expect(source).toContain("typeof storedPinHash");
+    expect(source).toContain("{64}");
+    expect(source).toMatch(/missing or invalid daily PIN hash/i);
+  });
+
+  it("validates exact checkout line shape and modifier selections", () => {
+    const source = read("supabase/functions/validate-order/index.ts");
+
+    expect(source).toMatch(/Object\.keys\([^)]*\)\.sort\(\)/);
+    expect(source).toMatch(/Duplicate modifier/i);
+    expect(source).toMatch(/selection_type/);
+    expect(source).toMatch(/is_required|min_selections|max_selections/);
+  });
+
+  it("serializes pending-limit trigger checks by device", () => {
+    const sql = read("supabase/migrations/20261219100000_initial_cafe_schema.sql");
+
+    expect(sql).toMatch(/pg_advisory_xact_lock/);
+    expect(sql).toMatch(/device_id/);
+  });
+
+  it("requires order line totals to equal unit price multiplied by quantity", () => {
+    const sql = read("supabase/migrations/20261219100000_initial_cafe_schema.sql");
+    const source = read("supabase/functions/validate-order/index.ts");
+
+    expect(sql).toMatch(/line_total_cents\s*=\s*unit_price_cents\s*\*\s*quantity/i);
+    expect(source).toContain("lineTotalCents");
+  });
+
   it("exposes the protected KDS filter shell", () => {
     const source = read("app/kds/page.tsx");
 
