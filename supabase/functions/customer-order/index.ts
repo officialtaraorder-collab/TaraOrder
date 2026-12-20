@@ -66,13 +66,21 @@ Deno.serve(async (request) => {
   }
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  let orderId: unknown;
+  let body: unknown;
   try {
-    const body = await request.json() as { orderId?: unknown };
-    orderId = body.orderId;
+    body = await request.json();
   } catch {
     return json({ error: "Invalid request" }, 400);
   }
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    Array.isArray(body) ||
+    Object.keys(body).sort().join(",") !== "orderId"
+  ) {
+    return json({ error: "Invalid request" }, 400);
+  }
+  const orderId = (body as { orderId?: unknown }).orderId;
   if (!isOpaqueOrderId(orderId)) return json({ error: "Invalid request" }, 400);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
