@@ -3,10 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { ThermalReceipt } from "@/components/customer/thermal-receipt";
 import { LiveStatus } from "@/components/customer/live-status";
-import {
-  readLastReceipt,
-  type LocalReceipt,
-} from "@/lib/receipt-storage";
+import type { LocalReceipt } from "@/lib/receipt-storage";
 import { loadCustomerOrder } from "@/lib/supabase/orders";
 import { subscribeToOrder } from "@/lib/supabase/realtime";
 import type { OrderStatus } from "@/lib/types";
@@ -24,23 +21,24 @@ export default function OrderPage({
 
   useEffect(() => {
     let active = true;
-    const demoMode = process.env.NEXT_PUBLIC_TARAORDER_DEMO === "true";
+    let receivedRealtimeStatus = false;
+    const unsubscribe = subscribeToOrder(id, (nextStatus) => {
+      if (active) {
+        receivedRealtimeStatus = true;
+        setStatus(nextStatus);
+      }
+    });
     void loadCustomerOrder(id).then((loaded) => {
       if (!active) return;
       if (loaded) {
-        setReceipt(loaded);
+        setReceipt(loaded.receipt);
+        if (!receivedRealtimeStatus) setStatus(loaded.status);
         setError(null);
-      } else if (demoMode) {
-        const local = readLastReceipt(id);
-        setReceipt(local);
       } else {
         setReceipt(null);
         setError("This order is not available. Check the link and try again.");
       }
       setLoading(false);
-    });
-    const unsubscribe = subscribeToOrder(id, (nextStatus) => {
-      if (active) setStatus(nextStatus);
     });
     return () => {
       active = false;

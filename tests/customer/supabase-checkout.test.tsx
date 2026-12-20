@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   submitValidatedOrder,
@@ -12,10 +15,13 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 
 const mockedCreateClient = vi.mocked(createBrowserSupabaseClient);
+const testsDirectory = dirname(fileURLToPath(import.meta.url));
+const projectRoot = join(testsDirectory, "..", "..");
 const originalEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
   publishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  demoMode: process.env.NEXT_PUBLIC_TARAORDER_DEMO,
 };
 
 afterEach(() => {
@@ -27,6 +33,8 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = originalEnv.publishableKey;
   if (originalEnv.anonKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalEnv.anonKey;
+  if (originalEnv.demoMode === undefined) delete process.env.NEXT_PUBLIC_TARAORDER_DEMO;
+  else process.env.NEXT_PUBLIC_TARAORDER_DEMO = originalEnv.demoMode;
 });
 
 describe("live checkout", () => {
@@ -91,6 +99,27 @@ describe("live checkout", () => {
     })).rejects.toMatchObject({ message });
   });
 
+  it("wraps malformed successful JSON as an incomplete response error", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "publishable-key";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response("not-json", { status: 200 }),
+    ));
+
+    await expect(submitValidatedOrder({
+      table: "Table 4",
+      nickname: "Avery",
+      paymentMethod: "cash",
+      pin: "1234",
+      deviceId: "device-1",
+      lines: [],
+      total: 0,
+    })).rejects.toMatchObject({
+      name: "OrderSubmissionError",
+      message: "The café returned an incomplete order response. Please try again.",
+    });
+  });
+
   it("maps network failures to a clear retry message", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "publishable-key";
@@ -109,95 +138,179 @@ describe("live checkout", () => {
     });
   });
 
-  it("recovers a live receipt when local storage is empty", async () => {
+  it("loads a live receipt and its database status without direct table reads", async () => {
     window.localStorage.clear();
-    mockedCreateClient.mockReturnValue({
-      from(table: string) {
-        if (table === "orders") {
-          return {
-            select() {
-              return {
-                eq() {
-                  return {
-                    maybeSingle: () => Promise.resolve({
-                      data: {
-                        id: "order-1",
-                        table_name: "Table 4",
-                        nickname: "Avery",
-                        status: "preparing",
-                        total_cents: 9000,
-                        created_at: "2026-12-20T00:00:00.000Z",
-                      },
-                      error: null,
-                    }),
-                  };
-                },
-              };
-            },
-          };
-        }
-        return {
-          select() {
-            return {
-              eq: () => Promise.resolve({
-                data: [{
-                  id: "item-1",
-                  menu_item_id: "espresso",
-                  quantity: 1,
-                  unit_price_cents: 9000,
-                  line_total_cents: 9000,
-                  station: "bar",
-                  selected_modifier_ids: [],
-                  selected_modifiers: [],
-                  menu_items: { name: "Espresso" },
-                }],
-                error: null,
-              }),
-            };
-          },
-        };
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "publishable-key";
+    const from = vi.fn();
+    mockedCreateClient.mockReturnValue({ from } as never);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      receipt: {
+        shopName: "TaraOrder",
+        orderNumber: "order-1",
+        dateTime: "2026-12-20T00:00:00.000Z",
+        nickname: "Avery",
+        table: "Table 4",
+        total: 9000,
+        vibe: "Good vibes",
+        lines: [{
+          id: "item-1",
+          menuItemId: "espresso",
+          name: "Espresso",
+          quantity: 1,
+          unitPrice: 9000,
+          selectedModifierIds: [],
+          station: "bar",
+        }],
       },
-    } as never);
+      status: "preparing",
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
 
     await expect(loadCustomerOrder("order-1")).resolves.toEqual(expect.objectContaining({
-      orderNumber: "order-1",
-      nickname: "Avery",
-      table: "Table 4",
-      total: 9000,
-      lines: [expect.objectContaining({
-        menuItemId: "espresso",
-        name: "Espresso",
-        quantity: 1,
-        unitPrice: 9000,
-      })],
+      status: "preparing",
+      receipt: expect.objectContaining({
+        orderNumber: "order-1",
+        nickname: "Avery",
+        table: "Table 4",
+        total: 9000,
+        lines: [expect.objectContaining({
+          menuItemId: "espresso",
+          name: "Espresso",
+          quantity: 1,
+          unitPrice: 9000,
+        })],
+      }),
     }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://project.example/functions/v1/customer-order",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          apikey: "publishable-key",
+          Authorization: "Bearer publishable-key",
+        }),
+        body: JSON.stringify({ orderId: "order-1" }),
+      }),
+    );
+    expect(from).not.toHaveBeenCalled();
   });
 
-  it("subscribes to live status and forwards one reconciliation per status change", () => {
-    let postgresCallback: ((payload: { new: Record<string, unknown> }) => void) | undefined;
-    const unsubscribe = vi.fn();
-    const channel = {
-      on: vi.fn((_event, _config, callback) => {
-        postgresCallback = callback;
-        return channel;
-      }),
-      subscribe: vi.fn(() => channel),
-      unsubscribe,
+  it("uses the local demo receipt only when demo mode is enabled and credentials are absent", async () => {
+    process.env.NEXT_PUBLIC_TARAORDER_DEMO = "true";
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    const receipt = {
+      shopName: "TaraOrder",
+      orderNumber: "order-demo",
+      dateTime: "",
+      nickname: "Avery",
+      lines: [],
+      total: 100,
+      vibe: "Good vibes",
     };
-    mockedCreateClient.mockReturnValue({
-      channel: vi.fn(() => channel),
-    } as never);
+    window.localStorage.setItem("taraorder:last-order", JSON.stringify(receipt));
+
+    await expect(loadCustomerOrder("order-demo")).resolves.toEqual({
+      receipt,
+      status: "received",
+    });
+  });
+
+  it("does not use a local demo receipt when demo mode is disabled", async () => {
+    process.env.NEXT_PUBLIC_TARAORDER_DEMO = "false";
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    window.localStorage.setItem("taraorder:last-order", JSON.stringify({
+      shopName: "TaraOrder",
+      orderNumber: "order-demo",
+      dateTime: "",
+      nickname: "Avery",
+      lines: [],
+      total: 100,
+      vibe: "Good vibes",
+    }));
+
+    await expect(loadCustomerOrder("order-demo")).resolves.toBeNull();
+  });
+
+  it("does not mask a valid not-found response with a local demo receipt", async () => {
+    process.env.NEXT_PUBLIC_TARAORDER_DEMO = "true";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "publishable-key";
+    window.localStorage.setItem("taraorder:last-order", JSON.stringify({
+      shopName: "TaraOrder",
+      orderNumber: "order-demo",
+      dateTime: "",
+      nickname: "Avery",
+      lines: [],
+      total: 100,
+      vibe: "Good vibes",
+    }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response("{}", { status: 404 }),
+    ));
+
+    await expect(loadCustomerOrder("order-demo")).resolves.toBeNull();
+  });
+
+  it("polls the customer-order function and forwards only status changes", async () => {
+    vi.useFakeTimers();
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "publishable-key";
+    const makeResponse = (status: string) => new Response(JSON.stringify({
+      receipt: {
+        shopName: "TaraOrder",
+        orderNumber: "order-1",
+        dateTime: "",
+        nickname: "Avery",
+        lines: [],
+        total: 0,
+        vibe: "Good vibes",
+      },
+      status,
+    }), { status: 200 });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(makeResponse("preparing"))
+      .mockResolvedValueOnce(makeResponse("preparing"))
+      .mockResolvedValueOnce(makeResponse("ready"));
+    vi.stubGlobal("fetch", fetchMock);
     const callback = vi.fn();
 
     const result = subscribeToOrder("order-1", callback);
-    postgresCallback?.({ new: { id: "order-1", status: "pending", updated_at: "1" } });
-    postgresCallback?.({ new: { id: "order-1", status: "pending", updated_at: "2" } });
-    postgresCallback?.({ new: { id: "order-1", status: "preparing", updated_at: "3" } });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(5000);
 
-    expect(callback).toHaveBeenNthCalledWith(1, "received");
-    expect(callback).toHaveBeenNthCalledWith(2, "preparing");
+    expect(callback).toHaveBeenNthCalledWith(1, "preparing");
+    expect(callback).toHaveBeenNthCalledWith(2, "ready");
     expect(callback).toHaveBeenCalledTimes(2);
     result();
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});
+
+describe("customer order access migration", () => {
+  it("only removes broad public order reads and leaves the realtime publication intact", () => {
+    const migrationDirectory = join(projectRoot, "supabase", "migrations");
+    const migrationFile = readdirSync(migrationDirectory)
+      .filter((name) => name.includes("revoke_customer_order_reads"))
+      .sort()
+      .at(-1);
+    expect(migrationFile).toBeTruthy();
+    const sql = readFileSync(join(migrationDirectory, migrationFile!), "utf8").toLowerCase();
+
+    expect(sql).toContain("revoke select on table public.orders from anon, authenticated");
+    expect(sql).toContain("revoke select on table public.order_items from anon, authenticated");
+    expect(sql).toContain('drop policy if exists "public can read orders"');
+    expect(sql).toContain('drop policy if exists "public can read order items"');
+    expect(sql).not.toMatch(/grant\s+select[\s\S]*?\borders\b/);
+    expect(sql).not.toContain("using (true)");
+    expect(sql).not.toContain("alter publication");
+    const originalMigration = readFileSync(join(
+      migrationDirectory,
+      "20261220120000_customer_order_read_realtime.sql",
+    ), "utf8").toLowerCase();
+    expect(originalMigration).toContain("alter publication supabase_realtime add table public.orders");
   });
 });

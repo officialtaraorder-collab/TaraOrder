@@ -1,7 +1,6 @@
 import type { CheckoutRequest } from "@/lib/order-validation";
 import { readLastReceipt, saveLastReceipt, type LocalReceipt } from "@/lib/receipt-storage";
-import type { CartLine, OrderStatus } from "@/lib/types";
-import { createBrowserSupabaseClient } from "./client";
+import type { OrderStatus } from "@/lib/types";
 
 export type ValidatedOrderResult = {
   id: string;
@@ -70,7 +69,14 @@ export async function submitValidatedOrder(
 
   if (!response.ok) throw submissionError(response.status);
 
-  const result = await response.json() as Partial<ValidatedOrderResult>;
+  let result: Partial<ValidatedOrderResult>;
+  try {
+    result = await response.json() as Partial<ValidatedOrderResult>;
+  } catch {
+    throw new OrderSubmissionError(
+      "The café returned an incomplete order response. Please try again.",
+    );
+  }
   const totalCents = result.totalCents;
   if (
     typeof result.id !== "string" ||
@@ -97,83 +103,79 @@ export function reconcileOrderStatus(status: unknown): OrderStatus {
   return "received";
 }
 
-export async function loadCustomerOrder(orderId: string): Promise<LocalReceipt | null> {
+type CustomerOrderResponse = {
+  receipt?: unknown;
+  status?: unknown;
+};
+
+function isReceipt(value: unknown): value is LocalReceipt {
+  if (typeof value !== "object" || value === null) return false;
+  const receipt = value as Partial<LocalReceipt>;
+  return (
+    typeof receipt.shopName === "string" &&
+    typeof receipt.orderNumber === "string" &&
+    typeof receipt.dateTime === "string" &&
+    typeof receipt.nickname === "string" &&
+    Array.isArray(receipt.lines) &&
+    Number.isSafeInteger(receipt.total) &&
+    typeof receipt.vibe === "string"
+  );
+}
+
+function configuredSupabase(): { url: string; publishableKey: string } | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const publishableKey =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !publishableKey) return null;
+  return { url: url.replace(/\/$/, ""), publishableKey };
+}
+
+function demoFallback(orderId: string): { receipt: LocalReceipt; status: OrderStatus } | null {
   const local = readLastReceipt(orderId);
-  const demoMode = process.env.NEXT_PUBLIC_TARAORDER_DEMO === "true";
+  if (process.env.NEXT_PUBLIC_TARAORDER_DEMO !== "true" || !local) return null;
+  return { receipt: local, status: "received" };
+}
 
-  let client: ReturnType<typeof createBrowserSupabaseClient>;
+export async function loadCustomerOrder(
+  orderId: string,
+): Promise<{ receipt: LocalReceipt; status: OrderStatus } | null> {
+  const config = configuredSupabase();
+  if (!config) return demoFallback(orderId);
+
+  let response: Response;
   try {
-    client = createBrowserSupabaseClient();
-  } catch {
-    return demoMode ? local : null;
-  }
-  if (!("from" in client)) return demoMode ? local : null;
-
-  try {
-    const orderQuery = client
-      .from("orders")
-      .select("id,table_name,nickname,status,total_cents,created_at")
-      .eq("id", orderId);
-    const orderQueryMethods = orderQuery as unknown as {
-      maybeSingle?: () => Promise<{ data: Record<string, unknown> | null; error: unknown }>;
-      limit?: (count: number) => Promise<{ data: Record<string, unknown>[] | null; error: unknown }>;
-      then?: (resolve: (value: unknown) => unknown) => Promise<unknown>;
-    };
-    let orderResult: { data: Record<string, unknown> | null; error: unknown };
-    if (typeof orderQueryMethods.maybeSingle === "function") {
-      orderResult = await orderQueryMethods.maybeSingle();
-    } else if (typeof orderQueryMethods.limit === "function") {
-      const limited = await orderQueryMethods.limit(1);
-      orderResult = {
-        data: limited.data?.[0] ?? null,
-        error: limited.error,
-      };
-    } else {
-      const direct = await (orderQuery as unknown as Promise<{ data: Record<string, unknown> | null; error: unknown }>);
-      orderResult = direct;
-    }
-
-    if (orderResult.error || !orderResult.data) return demoMode ? local : null;
-    const row = orderResult.data;
-
-    const itemQuery = client
-      .from("order_items")
-      .select("menu_item_id,quantity,unit_price_cents,line_total_cents,station,selected_modifier_ids,selected_modifiers,menu_items(name)")
-      .eq("order_id", orderId);
-    const itemResult = await itemQuery as unknown as {
-      data: Record<string, unknown>[] | null;
-      error: unknown;
-    };
-    if (itemResult.error) return demoMode ? local : null;
-
-    const lines: CartLine[] = (itemResult.data ?? []).map((item) => {
-      const menuItem = item.menu_items as { name?: string } | null;
-      return {
-        id: String(item.id ?? item.menu_item_id ?? ""),
-        menuItemId: String(item.menu_item_id ?? ""),
-        name: menuItem?.name ?? "Order item",
-        quantity: Number(item.quantity),
-        unitPrice: Number(item.unit_price_cents),
-        selectedModifierIds: Array.isArray(item.selected_modifier_ids)
-          ? item.selected_modifier_ids.map(String)
-          : [],
-        station: item.station === "kitchen" || item.station === "both" ? item.station : "bar",
-      };
+    response = await fetch(`${config.url}/functions/v1/customer-order`, {
+      method: "POST",
+      headers: {
+        apikey: config.publishableKey,
+        Authorization: `Bearer ${config.publishableKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ orderId }),
     });
-
-    const receipt: LocalReceipt = {
-      shopName: "TaraOrder",
-      orderNumber: String(row.id),
-      dateTime: typeof row.created_at === "string" ? row.created_at : "",
-      nickname: typeof row.nickname === "string" ? row.nickname : "",
-      table: typeof row.table_name === "string" ? row.table_name : undefined,
-      lines,
-      total: Number(row.total_cents),
-      vibe: "Good vibes",
-    };
-    saveLastReceipt(receipt);
-    return receipt;
   } catch {
-    return demoMode ? local : null;
+    return demoFallback(orderId);
+  }
+  if (!response.ok) {
+    if (
+      response.status === 401 ||
+      response.status === 403 ||
+      response.status === 429 ||
+      response.status >= 500
+    ) {
+      return demoFallback(orderId);
+    }
+    return null;
+  }
+
+  try {
+    const result = await response.json() as CustomerOrderResponse;
+    if (!isReceipt(result.receipt)) return null;
+    const receipt = result.receipt;
+    saveLastReceipt(receipt);
+    return { receipt, status: reconcileOrderStatus(result.status) };
+  } catch {
+    return null;
   }
 }

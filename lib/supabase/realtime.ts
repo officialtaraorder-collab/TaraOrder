@@ -1,42 +1,26 @@
 import type { OrderStatus } from "@/lib/types";
-import { reconcileOrderStatus } from "./orders";
-import { createBrowserSupabaseClient } from "./client";
+import { loadCustomerOrder } from "./orders";
+
+const ORDER_POLL_INTERVAL_MS = 5_000;
 
 export function subscribeToOrder(
   orderId: string,
   callback: (status: OrderStatus) => void,
 ): () => void {
-  let client: ReturnType<typeof createBrowserSupabaseClient>;
-  try {
-    client = createBrowserSupabaseClient();
-  } catch {
-    return () => undefined;
-  }
-  if (!("channel" in client)) return () => undefined;
+  let active = true;
+  let lastStatus: OrderStatus | undefined;
 
-  let lastStatus: OrderStatus | null = null;
-  const channel = client
-    .channel(`customer-order-${orderId}`)
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "orders",
-        filter: `id=eq.${orderId}`,
-      },
-      (payload: { new?: Record<string, unknown> }) => {
-        const status = reconcileOrderStatus(payload.new?.status);
-        if (status === lastStatus) return;
-        lastStatus = status;
-        callback(status);
-      },
-    )
-    .subscribe();
+  const poll = async () => {
+    const order = await loadCustomerOrder(orderId);
+    if (!active || !order || order.status === lastStatus) return;
+    lastStatus = order.status;
+    callback(order.status);
+  };
 
+  void poll();
+  const interval = setInterval(() => void poll(), ORDER_POLL_INTERVAL_MS);
   return () => {
-    if ("unsubscribe" in channel && typeof channel.unsubscribe === "function") {
-      void channel.unsubscribe();
-    }
+    active = false;
+    clearInterval(interval);
   };
 }
