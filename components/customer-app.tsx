@@ -11,14 +11,14 @@ import { CheckoutSheet } from "@/components/customer/checkout-sheet";
 import { ThermalReceipt } from "@/components/customer/thermal-receipt";
 import { LiveStatus } from "@/components/customer/live-status";
 import {
-  sampleCategories,
-  sampleMenuItems,
-  sampleModifierGroups,
-  sampleModifierOptions,
-} from "@/lib/sample-data";
+  loadCafeCatalog,
+  type CafeCatalogLoadResult,
+} from "@/lib/supabase/menu";
 import { addCartLine, calculateLineTotal } from "@/lib/cart";
 import { saveLastReceipt } from "@/lib/receipt-storage";
 import {
+  type CafeCatalog,
+  type Category,
   getVisibleMenuItems,
   type CartLine,
   type MenuItem,
@@ -27,6 +27,11 @@ import type { CheckoutRequest } from "@/lib/order-validation";
 
 export default function CustomerApp() {
   const [categorySlug, setCategorySlug] = useState("all");
+  const [catalogState, setCatalogState] = useState<
+    | { status: "loading"; catalog: null; error: null }
+    | { status: "ready"; catalog: CafeCatalog; error: null }
+    | { status: "unavailable"; catalog: null; error: Exclude<CafeCatalogLoadResult, { status: "ready" }> }
+  >({ status: "loading", catalog: null, error: null });
   const [cart, setCart] = useState<CartLine[]>([]);
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
@@ -59,11 +64,35 @@ export default function CustomerApp() {
       window.removeEventListener("taraorder:checkout", openCheckout);
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    void loadCafeCatalog().then((result) => {
+      if (!active) return;
+      if (result.status === "ready") {
+        setCatalogState({ status: "ready", catalog: result.catalog, error: null });
+      } else {
+        setCatalogState({ status: "unavailable", catalog: null, error: result });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const catalog = catalogState.catalog;
+  const categories: readonly Category[] = catalog
+    ? catalog.categories.some((category) => category.slug === "all")
+      ? catalog.categories
+      : [
+          { id: "cat-all", name: "All", slug: "all", sortOrder: -1, isActive: true },
+          ...catalog.categories,
+        ]
+    : [];
   const visibleItems = getVisibleMenuItems(
-    sampleCategories,
-    sampleMenuItems,
+    categories,
+    catalog?.menuItems ?? [],
     categorySlug,
-  );
+  ).filter((item) => item.isAvailable);
 
   function addNoModifierItem(item: MenuItem) {
     if (item.modifiers.length > 0) return;
@@ -138,25 +167,70 @@ export default function CustomerApp() {
         </span>
       </header>
 
-      <CategoryTabs
-        categories={sampleCategories}
-        activeSlug={categorySlug}
-        onChange={setCategorySlug}
-      />
+      {catalogState.status === "loading" ? (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{ maxWidth: 720, margin: "24px auto", padding: "0 24px" }}
+        >
+          Loading menu…
+        </div>
+      ) : catalogState.status === "unavailable" ? (
+        <div
+          style={{ maxWidth: 720, margin: "24px auto", padding: "0 24px" }}
+        >
+          <p role="status" aria-live="polite" style={{ margin: "0 0 12px" }}>
+            Menu unavailable
+          </p>
+          <button
+            type="button"
+            aria-label="Retry menu"
+            onClick={() => {
+              setCatalogState({ status: "loading", catalog: null, error: null });
+              void loadCafeCatalog().then((result) => {
+                if (result.status === "ready") {
+                  setCatalogState({ status: "ready", catalog: result.catalog, error: null });
+                } else {
+                  setCatalogState({ status: "unavailable", catalog: null, error: result });
+                }
+              });
+            }}
+            style={{
+              minHeight: 44,
+              border: "1px solid var(--border)",
+              borderRadius: 22,
+              background: "var(--surface)",
+              color: "var(--text)",
+              padding: "10px 16px",
+              cursor: "pointer",
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <>
+          <CategoryTabs
+            categories={categories}
+            activeSlug={categorySlug}
+            onChange={setCategorySlug}
+          />
 
-      <MenuList
-        categorySlug={categorySlug}
-        items={visibleItems}
-        onAdd={addNoModifierItem}
-        onCustomize={customizeItem}
-      />
+          <MenuList
+            categorySlug={categorySlug}
+            items={visibleItems}
+            onAdd={addNoModifierItem}
+            onCustomize={customizeItem}
+          />
+        </>
+      )}
 
       <ModifierSheet
         key={selectedItem?.id ?? "closed"}
         open={selectedItem !== null}
         item={selectedItem}
-        groups={sampleModifierGroups}
-        options={sampleModifierOptions}
+        groups={catalog?.modifierGroups ?? []}
+        options={catalog?.modifierOptions ?? []}
         onClose={() => setSelectedItem(null)}
         onAdd={addModifiedLine}
       />

@@ -62,6 +62,14 @@ export interface CartLine {
   station: Station;
 }
 
+export interface CafeCatalog {
+  categories: Category[];
+  menuItems: MenuItem[];
+  modifierGroups: ModifierGroup[];
+  modifierOptions: ModifierOption[];
+  publicSettings: Record<string, unknown>;
+}
+
 export function getVisibleMenuItems(
   categories: readonly Category[],
   items: readonly MenuItem[],
