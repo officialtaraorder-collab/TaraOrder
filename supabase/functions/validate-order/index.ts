@@ -500,14 +500,18 @@ Deno.serve(async (request: Request) => {
         Number.isInteger(group.min_selections) ? group.min_selections : 0,
         group.is_required ? 1 : 0,
       );
-      const maximum = Math.max(
-        0,
-        Number.isInteger(group.max_selections) ? group.max_selections : 0,
-      );
+      const maximum = group.selection_type === "single"
+        ? 1
+        : Math.min(
+          99,
+          Math.max(
+            0,
+            Number.isInteger(group.max_selections) ? group.max_selections : 0,
+          ),
+        );
       if (
         selectedCount < minimum ||
-        selectedCount > maximum ||
-        (group.selection_type === "single" && selectedCount > 1)
+        selectedCount > maximum
       ) {
         return json({ error: "Invalid modifier selection count" }, 400);
       }

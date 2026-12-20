@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -138,6 +138,29 @@ describe("Task 6 server and route contracts", () => {
     expect(edge).toMatch(/Number\.isInteger\(configuredPendingMinutes\)/);
     expect(sql).toMatch(/numeric_value_out_of_range/);
     expect(edge).toContain("2147483647");
+  });
+
+  it("keeps modifier group selection limits consistent across SQL and Edge validation", () => {
+    const migrationDirectory = join(root, "supabase", "migrations");
+    const migrationFile = readdirSync(migrationDirectory)
+      .filter((name) => name.includes("modifier_group_selection_limits"))
+      .sort()
+      .at(-1);
+    expect(migrationFile).toBeTruthy();
+    const migration = readFileSync(
+      join(migrationDirectory, migrationFile!),
+      "utf8",
+    );
+    const edge = read("supabase/functions/validate-order/index.ts");
+
+    expect(migration).toMatch(/create or replace function public\.admin_upsert_modifier_group\s*\(\s*p_id uuid,\s*p_name text,\s*p_selection_type text,\s*p_is_required boolean,\s*p_sort_order integer,\s*p_is_active boolean\s*\)/i);
+    expect(migration).toMatch(/case\s+p_selection_type[\s\S]*when 'single' then 1[\s\S]*when 'multiple' then 99/i);
+    expect(migration).toMatch(/selection_type\s*=\s*excluded\.selection_type/);
+    expect(migration).toMatch(/max_selections\s*=\s*excluded\.max_selections/);
+    expect(migration).toMatch(/selection_type\s*=\s*'single'[\s\S]*max_selections\s*=\s*1/);
+    expect(migration).toMatch(/selection_type\s*=\s*'multiple'[\s\S]*max_selections\s*=\s*99/);
+    expect(edge).toMatch(/group\.selection_type\s*===\s*"single"\s*\?\s*1/);
+    expect(edge).toMatch(/maximum[\s\S]*?99/);
   });
 
   it("exposes the protected KDS filter shell", () => {

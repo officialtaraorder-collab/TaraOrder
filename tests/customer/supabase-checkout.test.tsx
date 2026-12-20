@@ -217,6 +217,24 @@ describe("live checkout", () => {
     });
   });
 
+  it("does not use a local demo receipt when Supabase configuration is partial", async () => {
+    process.env.NEXT_PUBLIC_TARAORDER_DEMO = "true";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    window.localStorage.setItem("taraorder:last-order", JSON.stringify({
+      shopName: "TaraOrder",
+      orderNumber: "order-demo",
+      dateTime: "",
+      nickname: "Avery",
+      lines: [],
+      total: 100,
+      vibe: "Good vibes",
+    }));
+
+    await expect(loadCustomerOrder("order-demo")).resolves.toBeNull();
+  });
+
   it("does not use a local demo receipt when demo mode is disabled", async () => {
     process.env.NEXT_PUBLIC_TARAORDER_DEMO = "false";
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -253,6 +271,47 @@ describe("live checkout", () => {
 
     await expect(loadCustomerOrder("order-demo")).resolves.toBeNull();
   });
+
+  it("does not replace configured Supabase network failures with a local demo receipt", async () => {
+    process.env.NEXT_PUBLIC_TARAORDER_DEMO = "true";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "publishable-key";
+    window.localStorage.setItem("taraorder:last-order", JSON.stringify({
+      shopName: "TaraOrder",
+      orderNumber: "order-demo",
+      dateTime: "",
+      nickname: "Avery",
+      lines: [],
+      total: 100,
+      vibe: "Good vibes",
+    }));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+
+    await expect(loadCustomerOrder("order-demo")).resolves.toBeNull();
+  });
+
+  it.each([401, 403, 503])(
+    "does not replace configured Supabase HTTP %i failures with a local demo receipt",
+    async (status) => {
+      process.env.NEXT_PUBLIC_TARAORDER_DEMO = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://project.example";
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "publishable-key";
+      window.localStorage.setItem("taraorder:last-order", JSON.stringify({
+        shopName: "TaraOrder",
+        orderNumber: "order-demo",
+        dateTime: "",
+        nickname: "Avery",
+        lines: [],
+        total: 100,
+        vibe: "Good vibes",
+      }));
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+        new Response("{}", { status }),
+      ));
+
+      await expect(loadCustomerOrder("order-demo")).resolves.toBeNull();
+    },
+  );
 
   it("polls the customer-order function and forwards only status changes", async () => {
     vi.useFakeTimers();

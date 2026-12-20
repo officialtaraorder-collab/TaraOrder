@@ -131,6 +131,14 @@ function configuredSupabase(): { url: string; publishableKey: string } | null {
   return { url: url.replace(/\/$/, ""), publishableKey };
 }
 
+function hasSupabaseConfiguration(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  );
+}
+
 function demoFallback(orderId: string): { receipt: LocalReceipt; status: OrderStatus } | null {
   const local = readLastReceipt(orderId);
   if (process.env.NEXT_PUBLIC_TARAORDER_DEMO !== "true" || !local) return null;
@@ -141,7 +149,9 @@ export async function loadCustomerOrder(
   orderId: string,
 ): Promise<{ receipt: LocalReceipt; status: OrderStatus } | null> {
   const config = configuredSupabase();
-  if (!config) return demoFallback(orderId);
+  if (!config) {
+    return hasSupabaseConfiguration() ? null : demoFallback(orderId);
+  }
 
   let response: Response;
   try {
@@ -155,19 +165,9 @@ export async function loadCustomerOrder(
       body: JSON.stringify({ orderId }),
     });
   } catch {
-    return demoFallback(orderId);
-  }
-  if (!response.ok) {
-    if (
-      response.status === 401 ||
-      response.status === 403 ||
-      response.status === 429 ||
-      response.status >= 500
-    ) {
-      return demoFallback(orderId);
-    }
     return null;
   }
+  if (!response.ok) return null;
 
   try {
     const result = await response.json() as CustomerOrderResponse;

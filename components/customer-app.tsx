@@ -27,6 +27,13 @@ import {
 import type { CheckoutRequest } from "@/lib/order-validation";
 
 export default function CustomerApp() {
+  const demoMode =
+    process.env.NEXT_PUBLIC_TARAORDER_DEMO === "true" &&
+    (!process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      !(
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      ));
   const [categorySlug, setCategorySlug] = useState("all");
   const [catalogState, setCatalogState] = useState<
     | { status: "loading"; catalog: null; error: null }
@@ -262,16 +269,10 @@ export default function CustomerApp() {
         table={table}
         signedTableToken={signedTableToken}
         pendingCount={pendingCount}
+        turnstileSiteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
+        demoMode={demoMode}
         onClose={() => setCheckoutOpen(false)}
         onPlaceOrder={async (request) => {
-          const demoMode =
-            process.env.NEXT_PUBLIC_TARAORDER_DEMO === "true" &&
-            (!process.env.NEXT_PUBLIC_SUPABASE_URL ||
-              !(
-                process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-              ));
-
           let orderId = "A-104";
           if (!demoMode) {
             const result = await submitValidatedOrder(request);

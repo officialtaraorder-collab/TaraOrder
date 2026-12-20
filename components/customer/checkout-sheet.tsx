@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, LoaderCircle, MapPin, ShieldCheck } from "lucide-react";
+import { Check, LoaderCircle, ShieldCheck } from "lucide-react";
 import type { CartLine } from "@/lib/types";
 import { formatPrice } from "@/lib/types";
 import {
@@ -16,6 +16,24 @@ import {
   type CheckoutRequest,
   type PaymentMethod,
 } from "@/lib/order-validation";
+
+interface TurnstileOptions {
+  sitekey: string;
+  callback: (token: string) => void;
+  "expired-callback": () => void;
+  "error-callback": () => void;
+}
+
+interface TurnstileApi {
+  render: (container: HTMLElement, options: TurnstileOptions) => string;
+  remove: (widgetId: string) => void;
+}
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
 
 interface CheckoutSheetProps {
   open?: boolean;
@@ -31,6 +49,8 @@ interface CheckoutSheetProps {
   pendingCount?: number;
   pendingLimit?: number;
   pendingMinutes?: number;
+  turnstileSiteKey?: string;
+  demoMode?: boolean;
   outsideRadius?: boolean;
   geofenceEnabled?: boolean;
   shopLat?: number;
@@ -74,6 +94,8 @@ export function CheckoutSheet({
   pendingCount = 0,
   pendingLimit = 2,
   pendingMinutes = 15,
+  turnstileSiteKey,
+  demoMode: demoModeProp,
   outsideRadius,
   geofenceEnabled = false,
   shopLat,
@@ -94,11 +116,14 @@ export function CheckoutSheet({
     table ?? tableNumber ?? "Table from signed QR";
   const resolvedToken =
     signedTableToken ?? signedQrToken ?? qrToken;
+  const demoMode =
+    demoModeProp ?? process.env.NEXT_PUBLIC_TARAORDER_DEMO === "true";
+  const siteKey = turnstileSiteKey?.trim();
   const [nickname, setNickname] = useState("");
   const [pin, setPin] = useState("");
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("cash");
-  const [turnstileChecked, setTurnstileChecked] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string>();
   const [locationMessage, setLocationMessage] = useState(() =>
     outsideRadius
       ? OUTSIDE_CAFE_COPY
@@ -108,6 +133,7 @@ export function CheckoutSheet({
   );
   const [placing, setPlacing] = useState(false);
   const [placed, setPlaced] = useState(false);
+  const turnstileContainer = useRef<HTMLDivElement>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const checkmarkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeSheet = onClose ?? onDismiss ?? (() => undefined);
@@ -118,6 +144,67 @@ export function CheckoutSheet({
       if (checkmarkTimer.current) clearTimeout(checkmarkTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!visible || demoMode || !siteKey || !turnstileContainer.current) return;
+
+    let active = true;
+    let widgetId: string | undefined;
+    let script: HTMLScriptElement | null = null;
+    const renderWidget = () => {
+      const turnstile = window.turnstile;
+      if (!active || !turnstile || !turnstileContainer.current) return;
+      widgetId = turnstile.render(turnstileContainer.current, {
+        sitekey: siteKey,
+        callback: (token) => {
+          if (!active) return;
+          setTurnstileToken(token);
+          setLocationMessage("");
+        },
+        "expired-callback": () => {
+          if (!active) return;
+          setTurnstileToken(undefined);
+          setLocationMessage("Human verification expired. Please complete it again.");
+        },
+        "error-callback": () => {
+          if (!active) return;
+          setTurnstileToken(undefined);
+          setLocationMessage("Human verification could not be completed. Please try again.");
+        },
+      });
+    };
+    const handleScriptError = () => {
+      if (active) {
+        setLocationMessage("Human verification could not be loaded. Please try again.");
+      }
+    };
+
+    if (window.turnstile) {
+      renderWidget();
+    } else {
+      script = document.getElementById(
+        "cloudflare-turnstile-script",
+      ) as HTMLScriptElement | null;
+      if (!script) {
+        script = document.createElement("script");
+        script.id = "cloudflare-turnstile-script";
+        script.src =
+          "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async = true;
+        script.defer = true;
+      }
+      script.addEventListener("load", renderWidget);
+      script.addEventListener("error", handleScriptError);
+      if (!script.isConnected) document.head.appendChild(script);
+    }
+
+    return () => {
+      active = false;
+      script?.removeEventListener("load", renderWidget);
+      script?.removeEventListener("error", handleScriptError);
+      if (widgetId) window.turnstile?.remove(widgetId);
+    };
+  }, [demoMode, siteKey, visible]);
 
   if (!visible) return null;
 
@@ -144,6 +231,18 @@ export function CheckoutSheet({
     }
     if (!validateDailyPin(pin)) {
       setLocationMessage("Enter the daily PIN to place this order.");
+      return;
+    }
+    if (!demoMode && !siteKey) {
+      setLocationMessage(
+        "Human verification is not configured. Please contact the café.",
+      );
+      return;
+    }
+    if (!demoMode && !turnstileToken) {
+      setLocationMessage(
+        "Complete the human verification before placing your order.",
+      );
       return;
     }
 
@@ -182,7 +281,7 @@ export function CheckoutSheet({
         gpsLat,
         gpsLng,
         signedTableToken: resolvedToken,
-        turnstileToken: turnstileChecked ? "turnstile-placeholder" : undefined,
+        turnstileToken: demoMode ? "demo-mode-token" : turnstileToken,
       });
 
       setPlacing(true);
@@ -431,11 +530,8 @@ export function CheckoutSheet({
               </div>
             </fieldset>
 
-            <button
-              type="button"
-              aria-label="Turnstile placeholder"
-              aria-pressed={turnstileChecked}
-              onClick={() => setTurnstileChecked((value) => !value)}
+            <div
+              aria-label="Human verification"
               style={{
                 width: "100%",
                 minHeight: 58,
@@ -451,18 +547,25 @@ export function CheckoutSheet({
                 textAlign: "left",
               }}
             >
-              {turnstileChecked ? (
-                <ShieldCheck size={22} color="#d97757" />
-              ) : (
-                <MapPin size={22} color="var(--muted)" />
-              )}
+              <ShieldCheck size={22} color="var(--muted)" />
               <span>
                 <strong style={{ display: "block" }}>Human verification</strong>
                 <small style={{ color: "var(--muted)" }}>
-                  Turnstile placeholder
+                  {demoMode
+                    ? "Skipped in explicit demo mode"
+                    : siteKey
+                      ? "Complete the Cloudflare Turnstile check"
+                      : "Human verification is not configured. Please contact the café."}
                 </small>
               </span>
-            </button>
+              {demoMode || !siteKey ? null : (
+                <div
+                  ref={turnstileContainer}
+                  aria-label="Cloudflare Turnstile widget"
+                  style={{ marginLeft: "auto", minWidth: 240 }}
+                />
+              )}
+            </div>
 
             {locationMessage ? (
               <p
