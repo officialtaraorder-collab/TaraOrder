@@ -7,6 +7,7 @@ import {
   loadKdsOrders,
   subscribeToKdsOrders,
   transitionOrder,
+  KdsOrdersLoadError,
   type KdsNextStatus,
   type KdsOrder,
   type KdsStationFilter,
@@ -31,6 +32,8 @@ export function KdsBoard({
   const [loading, setLoading] = useState(initialLoading);
   const [transitioningId, setTransitioningId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<KdsOrdersLoadError | null>(null);
+  const [retryAttempt, setRetryAttempt] = useState(0);
   const seenOrderIds = useRef(new Set(initialOrders.map((order) => order.id)));
   const gestureEnabled = useRef(false);
   const audioContext = useRef<AudioContext | null>(null);
@@ -68,24 +71,37 @@ export function KdsBoard({
 
   useEffect(() => {
     let active = true;
-    void loadKdsOrders("all").then((loaded) => {
+
+    const acceptOrders = (loaded: KdsOrder[], playChime = false) => {
       if (!active) return;
+      const hasNewOrder = loaded.some((order) => !seenOrderIds.current.has(order.id));
       seenOrderIds.current = new Set(loaded.map((order) => order.id));
       setOrders(loaded);
+      setLoadError(null);
       setLoading(false);
-    });
-    const stop = subscribeToKdsOrders((liveOrders) => {
+      if (playChime && hasNewOrder) playNewOrderChime();
+    };
+
+    const rejectLoad = (cause: unknown) => {
       if (!active) return;
-      const hasNewOrder = liveOrders.some((order) => !seenOrderIds.current.has(order.id));
-      seenOrderIds.current = new Set(liveOrders.map((order) => order.id));
-      setOrders(liveOrders);
-      if (hasNewOrder) playNewOrderChime();
-    });
+      setLoadError(
+        cause instanceof KdsOrdersLoadError
+          ? cause
+          : new KdsOrdersLoadError(cause),
+      );
+      setLoading(false);
+    };
+
+    void loadKdsOrders("all").then(acceptOrders).catch(rejectLoad);
+    const stop = subscribeToKdsOrders(
+      (liveOrders) => acceptOrders(liveOrders, true),
+      rejectLoad,
+    );
     return () => {
       active = false;
       stop();
     };
-  }, []);
+  }, [retryAttempt]);
 
   const visibleOrders = useMemo(
     () => filterKdsOrders(orders, filter),
@@ -142,6 +158,21 @@ export function KdsBoard({
       {loading ? (
         <div className="mt-8 border-y border-[#d9d5cc] py-10 text-center text-sm text-[#766f64]">
           Loading the kitchen display…
+        </div>
+      ) : loadError ? (
+        <div className="mt-8 border-y border-[#d9d5cc] py-10 text-center">
+          <p role="alert" className="text-sm text-[#a83d32]">{loadError.message}</p>
+          <button
+            type="button"
+            className="mt-4 min-h-11 border border-[#1b1b18] px-5 text-sm font-bold"
+            onClick={() => {
+              setLoadError(null);
+              setLoading(true);
+              setRetryAttempt((attempt) => attempt + 1);
+            }}
+          >
+            Retry
+          </button>
         </div>
       ) : visibleOrders.length === 0 ? (
         <div className="mt-8 border-y border-[#d9d5cc] py-12 text-center">

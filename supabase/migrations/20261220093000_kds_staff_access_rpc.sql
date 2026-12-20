@@ -1,6 +1,8 @@
 drop policy if exists "Staff can read orders" on public.orders;
 drop policy if exists "Staff can read order items" on public.order_items;
 
+grant select on table public.orders, public.order_items to authenticated;
+
 create policy "Staff can read orders"
   on public.orders
   for select

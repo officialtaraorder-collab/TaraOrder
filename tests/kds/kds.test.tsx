@@ -123,6 +123,81 @@ describe("KDS station and status behavior", () => {
     });
     expect(update).not.toHaveBeenCalled();
   });
+
+  it("applies station and pending filters to orders returned by the adapter", async () => {
+    const select = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: "bar-pending",
+          status: "pending",
+          order_items: [{ id: "item-1", station: "bar" }],
+        },
+        {
+          id: "kitchen-approved",
+          status: "approved",
+          order_items: [{ id: "item-2", station: "kitchen" }],
+        },
+        {
+          id: "both-preparing",
+          status: "preparing",
+          order_items: [{ id: "item-3", station: "both" }],
+        },
+      ],
+      error: null,
+    });
+    mockedCreateClient.mockReturnValue({
+      from: vi.fn(() => ({ select })),
+    } as never);
+
+    await expect(loadKdsOrders("bar")).resolves.toMatchObject([
+      { id: "bar-pending" },
+      { id: "both-preparing" },
+    ]);
+    await expect(loadKdsOrders("kitchen")).resolves.toMatchObject([
+      { id: "kitchen-approved" },
+      { id: "both-preparing" },
+    ]);
+    await expect(loadKdsOrders("pending")).resolves.toMatchObject([
+      { id: "bar-pending" },
+    ]);
+    await expect(loadKdsOrders("all")).resolves.toMatchObject([
+      { id: "bar-pending" },
+      { id: "kitchen-approved" },
+      { id: "both-preparing" },
+    ]);
+  });
+
+  it("shows a retryable load error instead of the empty-board state", async () => {
+    let shouldFail = true;
+    const select = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        shouldFail
+          ? { data: null, error: { message: "database unavailable" } }
+          : {
+              data: [
+                {
+                  id: "bar-1",
+                  status: "pending",
+                  order_items: [{ id: "item-1", name: "Latte", station: "bar" }],
+                },
+              ],
+              error: null,
+            },
+      ),
+    );
+    mockedCreateClient.mockReturnValue({
+      from: vi.fn(() => ({ select })),
+    } as never);
+
+    render(<KdsBoard initialLoading />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("No active orders")).not.toBeInTheDocument();
+
+    shouldFail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Latte")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
 
 describe("KDS realtime contract", () => {
@@ -142,7 +217,9 @@ describe("KDS realtime contract", () => {
     mockedCreateClient.mockReturnValue({
       channel: vi.fn(() => channel),
       removeChannel: vi.fn(),
-      from: vi.fn(),
+      from: vi.fn(() => ({
+        select: vi.fn().mockResolvedValue({ data: [], error: null }),
+      })),
     } as never);
 
     const callback = vi.fn();

@@ -24,6 +24,17 @@ export type KdsOrder = {
   items: KdsOrderItem[];
 };
 
+export class KdsOrdersLoadError extends Error {
+  readonly code = "KDS_ORDERS_LOAD_FAILED";
+  readonly originalError: unknown;
+
+  constructor(originalError?: unknown) {
+    super("Unable to load active orders. Please try again.");
+    this.name = "KdsOrdersLoadError";
+    this.originalError = originalError;
+  }
+}
+
 function isUnavailable(client: SupabaseClientResult | undefined): client is SupabaseUnavailableResult {
   return !!client && "status" in client && client.status === "unavailable";
 }
@@ -106,9 +117,8 @@ export function deduplicateKdsOrders(orders: readonly KdsOrder[]): KdsOrder[] {
 export async function loadKdsOrders(
   stationFilter: KdsStationFilter = "all",
 ): Promise<KdsOrder[]> {
-  void stationFilter;
   const client = createBrowserSupabaseClient();
-  if (isUnavailable(client)) return [];
+  if (isUnavailable(client)) throw new KdsOrdersLoadError(client.message);
   try {
     const query = client
       .from("orders")
@@ -135,14 +145,15 @@ export async function loadKdsOrders(
       }>);
     }
     const { data, error } = response;
-    if (error || !Array.isArray(data)) return [];
-    return deduplicateKdsOrders(
+    if (error || !Array.isArray(data)) throw new KdsOrdersLoadError(error);
+    return filterKdsOrders(deduplicateKdsOrders(
       data
         .map((row) => normalizeOrder(row as unknown as Record<string, unknown>))
         .filter((order): order is KdsOrder => order !== null),
-    );
-  } catch {
-    return [];
+    ), stationFilter);
+  } catch (error) {
+    if (error instanceof KdsOrdersLoadError) throw error;
+    throw new KdsOrdersLoadError(error);
   }
 }
 
@@ -162,6 +173,7 @@ export async function transitionOrder(
 
 export function subscribeToKdsOrders(
   callback: (orders: KdsOrder[]) => void,
+  onError?: (error: KdsOrdersLoadError) => void,
 ): () => void {
   const client = createBrowserSupabaseClient();
   if (!client || isUnavailable(client) || typeof (client as { channel?: unknown }).channel !== "function") {
@@ -174,7 +186,20 @@ export function subscribeToKdsOrders(
 
   const reload = async () => {
     if (!active) return;
-    const orders = await loadKdsOrders("all");
+    let orders: KdsOrder[];
+    try {
+      orders = await loadKdsOrders("all");
+    } catch (error) {
+      if (active) {
+        onError?.(
+          error instanceof KdsOrdersLoadError
+            ? error
+            : new KdsOrdersLoadError(error),
+        );
+      }
+      return;
+    }
+    if (!active) return;
     const signature = orders
       .map((order) => `${order.id}:${order.status}:${JSON.stringify(order.items)}`)
       .join("|");
