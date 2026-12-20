@@ -6,16 +6,7 @@ import type {
   SupabaseUnavailableResult,
 } from "./types";
 
-const STAFF_ROLES = new Set<StaffRole>([
-  "admin",
-  "staff",
-  "kds",
-  "bar",
-  "kitchen",
-  "manager",
-  "owner",
-  "cashier",
-]);
+const STAFF_ROLES = new Set<StaffRole>(["admin", "staff"]);
 
 function isUnavailable(
   client: SupabaseClientResult,
@@ -24,17 +15,11 @@ function isUnavailable(
 }
 
 export function isStaffRole(value: unknown): boolean {
-  let role: unknown;
-
-  if (typeof value === "string") {
-    role = value;
-  } else if (value && typeof value === "object") {
-    const appMetadata = (value as {
-      app_metadata?: { role?: unknown };
-    }).app_metadata;
-    role = appMetadata?.role;
-  }
-
+  if (!value || typeof value !== "object") return false;
+  const appMetadata = (value as {
+    app_metadata?: { role?: unknown };
+  }).app_metadata;
+  const role = appMetadata?.role;
   return typeof role === "string" && STAFF_ROLES.has(role as StaffRole);
 }
 

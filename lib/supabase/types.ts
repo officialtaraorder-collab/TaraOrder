@@ -11,15 +11,7 @@ export type SupabaseUnavailableResult = {
   message: "Supabase credentials are unavailable.";
 };
 
-export type StaffRole =
-  | "admin"
-  | "staff"
-  | "kds"
-  | "bar"
-  | "kitchen"
-  | "manager"
-  | "owner"
-  | "cashier";
+export type StaffRole = "admin" | "staff";
 
 export type StaffSessionResult =
   | SupabaseUnavailableResult
