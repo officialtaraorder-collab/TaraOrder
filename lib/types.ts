@@ -22,6 +22,7 @@ export interface ModifierOption {
   name: string;
   priceDelta: CentAmount;
   isAvailable?: boolean;
+  sortOrder?: number;
 }
 
 export interface ModifierGroup {
@@ -30,6 +31,7 @@ export interface ModifierGroup {
   selectionType: "single" | "multiple";
   isRequired: boolean;
   sortOrder: number;
+  isActive?: boolean;
   options: ModifierOption[];
 }
 

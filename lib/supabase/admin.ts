@@ -1,5 +1,5 @@
 import { createBrowserSupabaseClient } from "./client";
-import type { CafeCatalog, Category, MenuItem, ModifierGroup, Station } from "@/lib/types";
+import type { CafeCatalog, Category, MenuItem, ModifierGroup, ModifierOption, Station } from "@/lib/types";
 import type { SupabaseUnavailableResult } from "./types";
 
 export type CategoryInput = {
@@ -38,6 +38,13 @@ export function validateCategorySortOrder(value: unknown): value is number {
 
 export const validateSortOrder = validateCategorySortOrder;
 
+function parseNonNegativeInteger(value: unknown): number | null {
+  const parsed = typeof value === "number"
+    ? value
+    : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
 export function validateIntegerCents(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
@@ -68,16 +75,21 @@ export async function hashDailyPin(pin: string): Promise<string> {
 }
 
 export function summarizeSalesRows(rows: readonly Record<string, unknown>[]): SalesSummary {
+  if (rows.length === 0) throw new Error("Invalid sales summary returned by the server.");
   let orderCount = 0;
   let salesCents = 0;
   for (const row of rows) {
-    if (row.status !== "completed" && row.status !== "approved") continue;
-    const cents = row.total_cents ?? row.totalCents;
-    if (typeof cents === "number" && Number.isSafeInteger(cents) && cents >= 0) {
+    if (!["completed", "approved", "cancelled", "preparing", "ready", "received", "pending"].includes(String(row.status))) {
+      throw new Error("Invalid sales summary returned by the server.");
+    }
+    const cents = parseNonNegativeInteger(row.total_cents ?? row.totalCents);
+    if (cents === null) throw new Error("Invalid sales summary returned by the server.");
+    if (row.status === "completed" || row.status === "approved") {
       orderCount += 1;
       salesCents += cents;
     }
   }
+  if (!Number.isSafeInteger(salesCents)) throw new Error("Invalid sales summary returned by the server.");
   return { orderCount, salesCents };
 }
 
@@ -138,6 +150,15 @@ export type ModifierGroupInput = {
   isActive: boolean;
 };
 
+export type ModifierOptionInput = {
+  id: string | null;
+  groupId: string;
+  name: string;
+  priceDeltaCents: number;
+  isAvailable: boolean;
+  sortOrder: number;
+};
+
 export async function upsertModifierGroup(input: ModifierGroupInput): Promise<boolean> {
   if (!input.name.trim() || !["single", "multiple"].includes(input.selectionType)) return false;
   if (!validateSortOrder(input.sortOrder) || typeof input.isRequired !== "boolean" || typeof input.isActive !== "boolean") return false;
@@ -150,6 +171,74 @@ export async function upsertModifierGroup(input: ModifierGroupInput): Promise<bo
     p_is_required: input.isRequired,
     p_sort_order: input.sortOrder,
     p_is_active: input.isActive,
+  });
+  return !error;
+}
+
+export async function upsertModifierOption(input: ModifierOptionInput): Promise<boolean> {
+  if (!input.groupId.trim() || !input.name.trim()) return false;
+  if (!validateIntegerCents(input.priceDeltaCents) || !validateSortOrder(input.sortOrder)) return false;
+  if (typeof input.isAvailable !== "boolean") return false;
+  const client = createBrowserSupabaseClient();
+  if (isUnavailable(client)) return false;
+  const { error } = await client.rpc("admin_upsert_modifier_option", {
+    p_id: input.id,
+    p_group_id: input.groupId,
+    p_name: input.name.trim(),
+    p_price_delta_cents: input.priceDeltaCents,
+    p_is_available: input.isAvailable,
+    p_sort_order: input.sortOrder,
+  });
+  return !error;
+}
+
+async function deleteAdminRecord(functionName: string, id: string): Promise<boolean> {
+  if (!id.trim()) return false;
+  const client = createBrowserSupabaseClient();
+  if (isUnavailable(client)) return false;
+  const { error } = await client.rpc(functionName, { p_id: id });
+  return !error;
+}
+
+export async function deleteCategory(id: string): Promise<boolean> {
+  return deleteAdminRecord("admin_delete_category", id);
+}
+
+export async function deleteMenuItem(id: string): Promise<boolean> {
+  return deleteAdminRecord("admin_delete_menu_item", id);
+}
+
+export async function deleteModifierGroup(id: string): Promise<boolean> {
+  return deleteAdminRecord("admin_delete_modifier_group", id);
+}
+
+export async function deleteModifierOption(id: string): Promise<boolean> {
+  return deleteAdminRecord("admin_delete_modifier_option", id);
+}
+
+export async function attachModifierGroupToItem(
+  itemId: string,
+  groupId: string,
+  sortOrder: number,
+): Promise<boolean> {
+  if (!itemId.trim() || !groupId.trim() || !validateSortOrder(sortOrder)) return false;
+  const client = createBrowserSupabaseClient();
+  if (isUnavailable(client)) return false;
+  const { error } = await client.rpc("admin_attach_modifier_group_to_item", {
+    p_item_id: itemId,
+    p_group_id: groupId,
+    p_sort_order: sortOrder,
+  });
+  return !error;
+}
+
+export async function detachModifierGroupFromItem(itemId: string, groupId: string): Promise<boolean> {
+  if (!itemId.trim() || !groupId.trim()) return false;
+  const client = createBrowserSupabaseClient();
+  if (isUnavailable(client)) return false;
+  const { error } = await client.rpc("admin_detach_modifier_group_from_item", {
+    p_item_id: itemId,
+    p_group_id: groupId,
   });
   return !error;
 }
@@ -172,38 +261,45 @@ export async function loadSalesSummary(day: string | Date = new Date().toISOStri
   const { data, error } = await client.rpc("admin_sales_summary", { p_day: dayValue });
   if (error) throw new Error(error.message || "Could not load sales summary.");
   if (Array.isArray(data)) {
-    if (data.length > 0 && typeof data[0] === "object") {
-      const first = data[0] as Record<string, unknown>;
-      if ("order_count" in first || "sales_cents" in first) {
-        return {
-          orderCount: Number(first.order_count ?? 0),
-          salesCents: Number(first.sales_cents ?? 0),
-        };
+    if (data.length === 0 || data.some((row) => !row || typeof row !== "object")) {
+      throw new Error("Invalid sales summary returned by the server.");
+    }
+    const first = data[0] as Record<string, unknown>;
+    if ("order_count" in first || "sales_cents" in first) {
+      if (data.length !== 1) throw new Error("Invalid sales summary returned by the server.");
+    const orderCount = parseNonNegativeInteger(first.order_count);
+    const salesCents = parseNonNegativeInteger(first.sales_cents);
+    if (orderCount === null || salesCents === null) {
+        throw new Error("Invalid sales summary returned by the server.");
       }
+      return { orderCount, salesCents };
     }
     return summarizeSalesRows(data as Record<string, unknown>[]);
   }
   if (data && typeof data === "object") {
     const row = data as Record<string, unknown>;
-    return {
-      orderCount: Number(row.orderCount ?? row.order_count ?? 0),
-      salesCents: Number(row.salesCents ?? row.sales_cents ?? 0),
-    };
+    const orderCount = parseNonNegativeInteger(row.orderCount ?? row.order_count);
+    const salesCents = parseNonNegativeInteger(row.salesCents ?? row.sales_cents);
+    if (orderCount === null || salesCents === null) {
+      throw new Error("Invalid sales summary returned by the server.");
+    }
+    return { orderCount, salesCents };
   }
-  return { orderCount: 0, salesCents: 0 };
+  throw new Error("Invalid sales summary returned by the server.");
 }
 
 export async function loadAdminCatalog(): Promise<CafeCatalog> {
   const client = createBrowserSupabaseClient();
   if (isUnavailable(client)) throw new Error("Supabase credentials are unavailable.");
-  const [categoriesResult, itemsResult, groupsResult, optionsResult, settingsResult] = await Promise.all([
+  const [categoriesResult, itemsResult, groupsResult, optionsResult, attachmentsResult, settingsResult] = await Promise.all([
     client.from("categories").select("*"),
     client.from("menu_items").select("*"),
     client.from("modifier_groups").select("*"),
     client.from("modifier_options").select("*"),
+    client.from("item_modifiers").select("*"),
     client.from("settings").select("key,value"),
   ]);
-  const results = [categoriesResult, itemsResult, groupsResult, optionsResult, settingsResult];
+  const results = [categoriesResult, itemsResult, groupsResult, optionsResult, attachmentsResult, settingsResult];
   const failed = results.find((result) => result.error);
   if (failed?.error) throw new Error(failed.error.message || "Could not load administration data.");
 
@@ -243,6 +339,23 @@ export async function loadAdminCatalog(): Promise<CafeCatalog> {
     }];
   }).sort((a, b) => a.sortOrder - b.sortOrder);
 
+  const optionsByGroup = new Map<string, ModifierOption[]>();
+  const modifierOptions: ModifierOption[] = (optionsResult.data ?? []).flatMap((row) => {
+    if (!row || typeof row !== "object") return [];
+    const value = row as Record<string, unknown>;
+    if (!validateIntegerCents(value.price_delta_cents) || !validateSortOrder(value.sort_order)) return [];
+    const option: ModifierOption = {
+      id: String(value.id),
+      name: String(value.name),
+      priceDelta: value.price_delta_cents,
+      isAvailable: value.is_available === true,
+      sortOrder: value.sort_order,
+    };
+    const groupId = String(value.group_id);
+    optionsByGroup.set(groupId, [...(optionsByGroup.get(groupId) ?? []), option]);
+    return [option];
+  }).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
   const modifierGroups: ModifierGroup[] = (groupsResult.data ?? []).flatMap((row) => {
     if (!row || typeof row !== "object") return [];
     const value = row as Record<string, unknown>;
@@ -252,9 +365,20 @@ export async function loadAdminCatalog(): Promise<CafeCatalog> {
       selectionType: (value.selection_type === "multiple" ? "multiple" : "single") as "single" | "multiple",
       isRequired: value.is_required === true,
       sortOrder: Number(value.sort_order ?? 0),
-      options: [],
+      isActive: value.is_active === true,
+      options: optionsByGroup.get(String(value.id)) ?? [],
     }];
   }).sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const groupsById = new Map(modifierGroups.map((group) => [group.id, group]));
+  for (const row of attachmentsResult.data ?? []) {
+    if (!row || typeof row !== "object") continue;
+    const value = row as Record<string, unknown>;
+    const item = menuItems.find((entry) => entry.id === String(value.item_id));
+    if (!item || !groupsById.has(String(value.group_id)) || !validateSortOrder(value.sort_order)) continue;
+    item.modifiers.push({ groupId: String(value.group_id), sortOrder: value.sort_order });
+  }
+  for (const item of menuItems) item.modifiers.sort((a, b) => a.sortOrder - b.sortOrder);
 
   const publicSettings: Record<string, unknown> = {};
   for (const row of settingsResult.data ?? []) {
@@ -267,7 +391,7 @@ export async function loadAdminCatalog(): Promise<CafeCatalog> {
     categories,
     menuItems,
     modifierGroups,
-    modifierOptions: [],
+    modifierOptions,
     publicSettings,
   };
 }

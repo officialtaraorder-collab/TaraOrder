@@ -1,5 +1,5 @@
 import { createBrowserSupabaseClient } from "./client";
-import { validateDailyPin, validateGeofence, validateIntegerCents, hashDailyPin } from "./admin";
+import { validateDailyPin, validateGeofence, hashDailyPin } from "./admin";
 import type { SupabaseUnavailableResult } from "./types";
 
 export type AdminSettingsInput = {
@@ -20,18 +20,16 @@ function isUnavailable(client: unknown): client is SupabaseUnavailableResult {
 export { hashDailyPin };
 
 export function validateAdminSettings(input: AdminSettingsInput): string | null {
-  if (typeof input.geofenceEnabled !== "boolean") return "Geofence enabled must be true or false.";
-  if (input.geofenceEnabled) {
-    if (input.cafeLat === null || input.cafeLng === null || input.geofenceRadiusMeters === null) {
-      return "Geofence coordinates and radius are required.";
-    }
-    if (!validateGeofence(input.cafeLat, input.cafeLng, input.geofenceRadiusMeters)) {
-      return "Enter valid geofence coordinates and a positive radius.";
-    }
+  if (typeof input.geofenceEnabled !== "boolean") return "Geofence enabled must be a boolean.";
+  const anyGeofenceValueProvided = input.cafeLat !== null || input.cafeLng !== null ||
+    input.geofenceRadiusMeters !== null;
+  const allGeofenceValuesProvided = input.cafeLat !== null && input.cafeLng !== null &&
+    input.geofenceRadiusMeters !== null;
+  if ((input.geofenceEnabled || anyGeofenceValueProvided) && !allGeofenceValuesProvided) {
+    return "Geofence coordinates and radius are required.";
   }
-  if (input.geofenceRadiusMeters !== null &&
-      (!validateIntegerCents(input.geofenceRadiusMeters) || input.geofenceRadiusMeters <= 0)) {
-    return "Geofence radius must be a positive integer.";
+  if (allGeofenceValuesProvided && !validateGeofence(input.cafeLat, input.cafeLng, input.geofenceRadiusMeters)) {
+    return "Enter valid geofence coordinates and a positive integer radius.";
   }
   if (input.dailyPin !== undefined && !validateDailyPin(input.dailyPin)) {
     return "Daily PIN must contain exactly four digits.";
