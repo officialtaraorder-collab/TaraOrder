@@ -23,6 +23,14 @@ export function isStaffRole(value: unknown): boolean {
   return typeof role === "string" && STAFF_ROLES.has(role as StaffRole);
 }
 
+export function isAdminRole(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const appMetadata = (value as {
+    app_metadata?: { role?: unknown };
+  }).app_metadata;
+  return appMetadata?.role === "admin";
+}
+
 export async function getStaffSession(): Promise<StaffSessionResult> {
   const client = await createServerSupabaseClient();
   if (isUnavailable(client)) {

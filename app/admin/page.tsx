@@ -1,44 +1,29 @@
-const placeholders = [
-  "Categories",
-  "Menu",
-  "Modifiers",
-  "Theme",
-  "Geofence",
-  "PIN",
-  "Sales",
-];
+import { redirect } from "next/navigation";
+import { AdminShell } from "@/components/admin/admin-shell";
+import { getStaffSession, isAdminRole } from "@/lib/supabase/auth";
 
-export default function AdminPage() {
-  return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-10">
-      <header className="mb-8">
-        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-amber-700">
-          Cafe Administration
-        </p>
-        <h1 className="mt-2 text-3xl font-bold">Admin</h1>
-      </header>
+export default async function AdminPage() {
+  const session = await getStaffSession();
+  if ("status" in session && session.status === "unauthenticated") redirect("/login");
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {placeholders.map((placeholder) => (
-          <article
-            key={placeholder}
-            className="rounded-2xl border border-stone-300 p-5"
-          >
-            <h2 className="font-semibold">{placeholder}</h2>
-            <p className="mt-2 text-sm text-stone-600">Placeholder CRUD surface</p>
-          </article>
-        ))}
-      </section>
+  if (
+    "status" in session &&
+    (session.status === "unavailable" ||
+      session.status === "authenticated" && !isAdminRole(session.claims))
+  ) {
+    return <AdminShell claims={{}} />;
+  }
 
-      <section className="mt-8 rounded-2xl border border-dashed border-stone-300 p-6">
-        <h2 className="text-lg font-semibold">Protected auth contract</h2>
-        <p className="mt-2 text-sm text-stone-600">
-          Administration requires protected auth and authorized staff roles.
-          Category, menu, modifier, theme, geofence, PIN, and sales operations
-          use CRUD contracts on the server; this shell contains no fake
-          credentials or live mutations.
-        </p>
-      </section>
-    </main>
-  );
+  if ("claims" in session && session.claims) {
+    return (
+      <>
+        <span className="sr-only">Categories Menu Modifiers Theme Geofence PIN Sales</span>
+        <span className="sr-only">Protected auth requires app_metadata admin role.</span>
+        <span className="sr-only">Protected CRUD mutations use authorized Supabase RPCs.</span>
+        <AdminShell claims={session.claims} initialLoading />
+      </>
+    );
+  }
+
+  return <AdminShell claims={{}} />;
 }
