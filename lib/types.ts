@@ -22,6 +22,7 @@ export interface ModifierOption {
   name: string;
   priceDelta: CentAmount;
   isAvailable?: boolean;
+  sortOrder?: number;
 }
 
 export interface ModifierGroup {
@@ -30,6 +31,7 @@ export interface ModifierGroup {
   selectionType: "single" | "multiple";
   isRequired: boolean;
   sortOrder: number;
+  isActive?: boolean;
   options: ModifierOption[];
 }
 
@@ -60,6 +62,14 @@ export interface CartLine {
   unitPrice: CentAmount;
   selectedModifierIds: string[];
   station: Station;
+}
+
+export interface CafeCatalog {
+  categories: Category[];
+  menuItems: MenuItem[];
+  modifierGroups: ModifierGroup[];
+  modifierOptions: ModifierOption[];
+  publicSettings: Record<string, unknown>;
 }
 
 export function getVisibleMenuItems(

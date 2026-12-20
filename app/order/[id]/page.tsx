@@ -3,10 +3,10 @@
 import { use, useEffect, useState } from "react";
 import { ThermalReceipt } from "@/components/customer/thermal-receipt";
 import { LiveStatus } from "@/components/customer/live-status";
-import {
-  readLastReceipt,
-  type LocalReceipt,
-} from "@/lib/receipt-storage";
+import type { LocalReceipt } from "@/lib/receipt-storage";
+import { loadCustomerOrder } from "@/lib/supabase/orders";
+import { subscribeToOrder } from "@/lib/supabase/realtime";
+import type { OrderStatus } from "@/lib/types";
 
 export default function OrderPage({
   params,
@@ -15,26 +15,56 @@ export default function OrderPage({
 }) {
   const { id } = use(params);
   const [receipt, setReceipt] = useState<LocalReceipt | null>(null);
+  const [status, setStatus] = useState<OrderStatus>("received");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => {
-      if (active) setReceipt(readLastReceipt(id));
+    let unsubscribe: (() => void) | undefined;
+    void loadCustomerOrder(id).then((loaded) => {
+      if (!active) return;
+      if (loaded) {
+        setReceipt(loaded.receipt);
+        setStatus(loaded.status);
+        setError(null);
+        unsubscribe = subscribeToOrder(id, (nextStatus) => {
+          if (active) setStatus(nextStatus);
+        });
+      } else {
+        setReceipt(null);
+        setError("This order is not available. Check the link and try again.");
+      }
+      setLoading(false);
     });
     return () => {
       active = false;
+      unsubscribe?.();
     };
   }, [id]);
 
-  const resolvedReceipt: LocalReceipt = receipt ?? {
-    shopName: "TaraOrder",
-    orderNumber: id,
-    dateTime: "",
-    nickname: "",
-    lines: [],
-    total: 0,
-    vibe: "Good vibes",
-  };
+  if (loading) {
+    return (
+      <main style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        <p role="status" aria-live="polite">Loading order…</p>
+      </main>
+    );
+  }
+
+  if (!receipt) {
+    return (
+      <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
+        <p role="alert">{error ?? "This order is not available."}</p>
+      </main>
+    );
+  }
+
+  const receiptStatus =
+    status === "preparing"
+      ? "preparing"
+      : status === "ready"
+        ? "ready"
+        : "received";
 
   return (
     <main
@@ -50,12 +80,12 @@ export default function OrderPage({
       }}
     >
       <ThermalReceipt
-        orderNumber={resolvedReceipt.orderNumber}
-        table={resolvedReceipt.table}
-        nickname={resolvedReceipt.nickname}
-        lines={resolvedReceipt.lines}
-        total={resolvedReceipt.total}
-        status="received"
+        orderNumber={receipt.orderNumber}
+        table={receipt.table}
+        nickname={receipt.nickname}
+        lines={receipt.lines}
+        total={receipt.total}
+        status={receiptStatus}
       />
       <div
         style={{
@@ -68,13 +98,13 @@ export default function OrderPage({
         }}
       >
         <LiveStatus
-          status="received"
-          shopName={resolvedReceipt.shopName}
-          orderNumber={resolvedReceipt.orderNumber}
-          dateTime={resolvedReceipt.dateTime || undefined}
-          nickname={resolvedReceipt.nickname}
-          lines={resolvedReceipt.lines}
-          vibe={resolvedReceipt.vibe}
+          status={status}
+          shopName={receipt.shopName}
+          orderNumber={receipt.orderNumber}
+          dateTime={receipt.dateTime || undefined}
+          nickname={receipt.nickname}
+          lines={receipt.lines}
+          vibe={receipt.vibe}
         />
       </div>
     </main>

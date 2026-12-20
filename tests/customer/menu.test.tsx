@@ -1,17 +1,38 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import CustomerApp from "@/components/customer-app";
 import { formatPrice, getVisibleMenuItems } from "@/lib/types";
 import { sampleCategories, sampleMenuItems } from "@/lib/sample-data";
+import { loadCafeCatalog } from "@/lib/supabase/menu";
+
+vi.mock("@/lib/supabase/menu", () => ({
+  loadCafeCatalog: vi.fn(),
+}));
+
+const mockedLoadCafeCatalog = vi.mocked(loadCafeCatalog);
+
+beforeEach(() => {
+  mockedLoadCafeCatalog.mockResolvedValue({
+    status: "ready",
+    source: "sample",
+    catalog: {
+      categories: sampleCategories,
+      menuItems: sampleMenuItems,
+      modifierGroups: [],
+      modifierOptions: [],
+      publicSettings: {},
+    },
+  });
+});
 
 describe("customer menu", () => {
-  it("changes the rendered item list when categories switch", () => {
+  it("changes the rendered item list when categories switch", async () => {
     render(<CustomerApp />);
 
-    expect(screen.getByText("Espresso")).toBeTruthy();
+    expect(await screen.findByText("Espresso")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pastries" }));
-    expect(screen.getByText("Butter Croissant")).toBeTruthy();
+    expect(await screen.findByText("Butter Croissant")).toBeTruthy();
     expect(screen.queryByText("Espresso")).toBeNull();
   });
 
@@ -36,18 +57,38 @@ describe("customer menu", () => {
     expect(formatPrice(14500)).toBe("₱145");
   });
 
-  it("adds a no-modifier item directly", () => {
+  it("adds a no-modifier item directly", async () => {
     render(<CustomerApp />);
 
+    await screen.findByText("Butter Croissant");
     fireEvent.click(screen.getByRole("button", { name: "Add Butter Croissant" }));
     expect(screen.getByText("1 item")).toBeTruthy();
   });
 
-  it("shows a customize action for a modifier item", () => {
+  it("shows a customize action for a modifier item", async () => {
     render(<CustomerApp />);
 
     expect(
-      screen.getByRole("button", { name: "Customize Spanish Latte" }),
+      await screen.findByRole("button", { name: "Customize Spanish Latte" }),
     ).toBeTruthy();
+  });
+
+  it("shows an unavailable menu with retry instead of falling back silently", async () => {
+    mockedLoadCafeCatalog.mockResolvedValue({
+      status: "unavailable",
+      source: "supabase",
+      reason: "fetch_error",
+      message: "Could not load the menu.",
+    });
+
+    render(<CustomerApp />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Menu unavailable"),
+    );
+    expect(screen.queryByText("Espresso")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry menu" }));
+    await waitFor(() => expect(mockedLoadCafeCatalog).toHaveBeenCalledTimes(2));
   });
 });

@@ -17,6 +17,38 @@ const line: CartLine = {
 };
 
 describe("checkout flow", () => {
+  it("shows a clear retry message and does not complete when live submission fails", async () => {
+    vi.useFakeTimers();
+    const onPlaceOrder = vi.fn().mockRejectedValue({
+      message: "We could not reach the café. Check your connection and try again.",
+    });
+    render(
+      <CheckoutSheet
+        open
+        demoMode
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        deviceId="device-123"
+        onPlaceOrder={onPlaceOrder}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+    await act(async () => {
+      vi.advanceTimersByTime(1100);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(
+      "We could not reach the café. Check your connection and try again.",
+    )).toBeTruthy();
+    expect(screen.queryByLabelText("Order placed")).toBeNull();
+    vi.useRealTimers();
+  });
   it("collects nickname, PIN, payment choice, table, and device ID", () => {
     vi.useFakeTimers();
     const onPlaceOrder = vi.fn();
@@ -36,6 +68,7 @@ describe("checkout flow", () => {
     render(
       <CheckoutSheet
         open
+        demoMode
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
@@ -75,6 +108,7 @@ describe("checkout flow", () => {
     render(
       <CheckoutSheet
         open
+        demoMode
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
@@ -117,6 +151,7 @@ describe("checkout flow", () => {
     render(
       <CheckoutSheet
         open
+        demoMode
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
@@ -176,6 +211,7 @@ describe("checkout flow", () => {
     render(
       <CheckoutSheet
         open
+        demoMode
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
@@ -210,6 +246,7 @@ describe("checkout flow", () => {
     render(
       <CheckoutSheet
         open
+        demoMode
         lines={[line]}
         table="Table 4"
         signedTableToken="signed-token"
@@ -238,6 +275,7 @@ describe("checkout flow", () => {
     render(
       <CheckoutSheet
         open
+        demoMode
         lines={[line]}
         table="Table 4"
         outsideRadius
@@ -251,6 +289,86 @@ describe("checkout flow", () => {
         "Looks like you're not at the café yet. Head over to place your order.",
       ),
     ).toBeTruthy();
+  });
+
+  it("blocks non-demo checkout when Turnstile is not configured", () => {
+    const onPlaceOrder = vi.fn();
+    render(
+      <CheckoutSheet
+        open
+        demoMode={false}
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        onPlaceOrder={onPlaceOrder}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Human verification is not configured. Please contact the café.",
+    );
+    expect(onPlaceOrder).not.toHaveBeenCalled();
+  });
+
+  it("requires a real Turnstile token and submits the token returned by the widget", () => {
+    vi.useFakeTimers();
+    const turnstileOptions: {
+      sitekey?: string;
+      callback?: (token: string) => void;
+    } = {};
+    Object.defineProperty(window, "turnstile", {
+      configurable: true,
+      value: {
+        render: (_container: HTMLElement, options: typeof turnstileOptions) => {
+          Object.assign(turnstileOptions, options);
+          return "widget-id";
+        },
+        remove: vi.fn(),
+      },
+    });
+    const onPlaceOrder = vi.fn();
+    const { unmount } = render(
+      <CheckoutSheet
+        open
+        demoMode={false}
+        turnstileSiteKey="public-site-key"
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        onPlaceOrder={onPlaceOrder}
+      />,
+    );
+
+    expect(screen.getByLabelText("Cloudflare Turnstile widget")).toBeTruthy();
+    expect(turnstileOptions.sitekey).toBe("public-site-key");
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Complete the human verification before placing your order.",
+    );
+    expect(onPlaceOrder).not.toHaveBeenCalled();
+
+    act(() => {
+      turnstileOptions.callback?.("real-cloudflare-token");
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+
+    expect(onPlaceOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ turnstileToken: "real-cloudflare-token" }),
+    );
+    unmount();
+    vi.useRealTimers();
+    delete (window as Window & { turnstile?: unknown }).turnstile;
   });
 
   it("renders and advances live status stages", () => {
