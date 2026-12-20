@@ -21,19 +21,16 @@ export default function OrderPage({
 
   useEffect(() => {
     let active = true;
-    let receivedRealtimeStatus = false;
-    const unsubscribe = subscribeToOrder(id, (nextStatus) => {
-      if (active) {
-        receivedRealtimeStatus = true;
-        setStatus(nextStatus);
-      }
-    });
+    let unsubscribe: (() => void) | undefined;
     void loadCustomerOrder(id).then((loaded) => {
       if (!active) return;
       if (loaded) {
         setReceipt(loaded.receipt);
-        if (!receivedRealtimeStatus) setStatus(loaded.status);
+        setStatus(loaded.status);
         setError(null);
+        unsubscribe = subscribeToOrder(id, (nextStatus) => {
+          if (active) setStatus(nextStatus);
+        });
       } else {
         setReceipt(null);
         setError("This order is not available. Check the link and try again.");
@@ -42,7 +39,7 @@ export default function OrderPage({
     });
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribe?.();
     };
   }, [id]);
 

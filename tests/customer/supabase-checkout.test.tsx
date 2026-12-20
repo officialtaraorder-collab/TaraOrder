@@ -278,7 +278,10 @@ describe("live checkout", () => {
     const callback = vi.fn();
 
     const result = subscribeToOrder("order-1", callback);
-    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await vi.advanceTimersByTimeAsync(5000);
     await vi.advanceTimersByTimeAsync(5000);
 
@@ -311,6 +314,9 @@ describe("customer order access migration", () => {
       migrationDirectory,
       "20261220120000_customer_order_read_realtime.sql",
     ), "utf8").toLowerCase();
+    expect(originalMigration).not.toMatch(/grant\s+select[\s\S]*?\borders\b/);
+    expect(originalMigration).not.toMatch(/create\s+policy[\s\S]*?\borders\b/);
+    expect(originalMigration).not.toContain("using (true)");
     expect(originalMigration).toContain("alter publication supabase_realtime add table public.orders");
   });
 });

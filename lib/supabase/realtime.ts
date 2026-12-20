@@ -17,7 +17,6 @@ export function subscribeToOrder(
     callback(order.status);
   };
 
-  void poll();
   const interval = setInterval(() => void poll(), ORDER_POLL_INTERVAL_MS);
   return () => {
     active = false;
