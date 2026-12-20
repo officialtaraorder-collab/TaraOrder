@@ -53,19 +53,12 @@ function demoCatalog(): CafeCatalog {
 }
 
 export async function loadCafeCatalog(): Promise<CafeCatalogLoadResult> {
-  let client: ReturnType<typeof createBrowserSupabaseClient>;
-  try {
-    client = createBrowserSupabaseClient();
-  } catch {
-    client = {
-      status: "unavailable",
-      available: false,
-      reason: "missing_credentials",
-      message: "Supabase credentials are unavailable.",
-    };
-  }
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const publishableKey =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!("from" in client)) {
+  if (!url || !publishableKey) {
     if (process.env.NEXT_PUBLIC_TARAORDER_DEMO === "true") {
       return { status: "ready", source: "sample", catalog: demoCatalog() };
     }
@@ -74,6 +67,27 @@ export async function loadCafeCatalog(): Promise<CafeCatalogLoadResult> {
       source: "supabase",
       reason: "missing_credentials",
       message: "Menu unavailable: Supabase credentials are not configured.",
+    };
+  }
+
+  let client: ReturnType<typeof createBrowserSupabaseClient>;
+  try {
+    client = createBrowserSupabaseClient();
+  } catch (error) {
+    return {
+      status: "unavailable",
+      source: "supabase",
+      reason: "fetch_error",
+      message: error instanceof Error ? error.message : "Could not initialize Supabase client.",
+    };
+  }
+
+  if (!("from" in client)) {
+    return {
+      status: "unavailable",
+      source: "supabase",
+      reason: "fetch_error",
+      message: client.message || "Could not initialize Supabase client.",
     };
   }
 

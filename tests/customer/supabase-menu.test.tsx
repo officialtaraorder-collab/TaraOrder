@@ -8,6 +8,11 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 
 const mockedCreateClient = vi.mocked(createBrowserSupabaseClient);
+const originalSupabaseEnv = {
+  url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  publishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+};
 
 function supabaseFixture() {
   const tables: Record<string, unknown[]> = {
@@ -50,13 +55,34 @@ function supabaseFixture() {
   } as never;
 }
 
+function setConfiguredCredentials() {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://configured.example";
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
+}
+
 afterEach(() => {
   vi.clearAllMocks();
   delete process.env.NEXT_PUBLIC_TARAORDER_DEMO;
+  if (originalSupabaseEnv.url === undefined) {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  } else {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = originalSupabaseEnv.url;
+  }
+  if (originalSupabaseEnv.publishableKey === undefined) {
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  } else {
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = originalSupabaseEnv.publishableKey;
+  }
+  if (originalSupabaseEnv.anonKey === undefined) {
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  } else {
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalSupabaseEnv.anonKey;
+  }
 });
 
 describe("Supabase cafe catalog", () => {
   it("returns only active, sorted catalog data with attached modifiers and integer cents", async () => {
+    setConfiguredCredentials();
     mockedCreateClient.mockReturnValue(supabaseFixture());
 
     const result = await loadCafeCatalog();
@@ -89,6 +115,9 @@ describe("Supabase cafe catalog", () => {
   });
 
   it("uses sample data only when demo mode is explicitly enabled and credentials are missing", async () => {
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     mockedCreateClient.mockReturnValue({
       status: "unavailable",
       available: false,
@@ -107,6 +136,7 @@ describe("Supabase cafe catalog", () => {
 
   it("does not silently substitute sample data when configured credentials fail", async () => {
     process.env.NEXT_PUBLIC_TARAORDER_DEMO = "true";
+    setConfiguredCredentials();
     mockedCreateClient.mockReturnValue({
       from() {
         return {
@@ -116,6 +146,21 @@ describe("Supabase cafe catalog", () => {
         };
       },
     } as never);
+
+    const result = await loadCafeCatalog();
+
+    expect(result.status).toBe("unavailable");
+    if (result.status !== "unavailable") throw new Error("Expected unavailable catalog");
+    expect(result.reason).toBe("fetch_error");
+  });
+
+  it("reports configured credential construction failures instead of using demo data", async () => {
+    process.env.NEXT_PUBLIC_TARAORDER_DEMO = "true";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://invalid.example";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "invalid-key";
+    mockedCreateClient.mockImplementation(() => {
+      throw new Error("Invalid Supabase credentials");
+    });
 
     const result = await loadCafeCatalog();
 
