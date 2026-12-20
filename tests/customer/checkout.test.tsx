@@ -17,6 +17,37 @@ const line: CartLine = {
 };
 
 describe("checkout flow", () => {
+  it("shows a clear retry message and does not complete when live submission fails", async () => {
+    vi.useFakeTimers();
+    const onPlaceOrder = vi.fn().mockRejectedValue({
+      message: "We could not reach the café. Check your connection and try again.",
+    });
+    render(
+      <CheckoutSheet
+        open
+        lines={[line]}
+        table="Table 4"
+        signedTableToken="signed-token"
+        deviceId="device-123"
+        onPlaceOrder={onPlaceOrder}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Daily PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /place order/i }));
+    await act(async () => {
+      vi.advanceTimersByTime(1100);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(
+      "We could not reach the café. Check your connection and try again.",
+    )).toBeTruthy();
+    expect(screen.queryByLabelText("Order placed")).toBeNull();
+    vi.useRealTimers();
+  });
   it("collects nickname, PIN, payment choice, table, and device ID", () => {
     vi.useFakeTimers();
     const onPlaceOrder = vi.fn();

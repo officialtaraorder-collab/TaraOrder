@@ -16,6 +16,7 @@ import {
 } from "@/lib/supabase/menu";
 import { addCartLine, calculateLineTotal } from "@/lib/cart";
 import { saveLastReceipt } from "@/lib/receipt-storage";
+import { submitValidatedOrder } from "@/lib/supabase/orders";
 import {
   type CafeCatalog,
   type Category,
@@ -52,7 +53,10 @@ export default function CustomerApp() {
       undefined
     );
   });
-  const [receipt, setReceipt] = useState<{ request: CheckoutRequest } | null>(null);
+  const [receipt, setReceipt] = useState<{
+    request: CheckoutRequest;
+    orderId: string;
+  } | null>(null);
 
   useEffect(() => {
     const openCheckout = () => {
@@ -259,15 +263,29 @@ export default function CustomerApp() {
         signedTableToken={signedTableToken}
         pendingCount={pendingCount}
         onClose={() => setCheckoutOpen(false)}
-        onPlaceOrder={(request) => {
+        onPlaceOrder={async (request) => {
+          const demoMode =
+            process.env.NEXT_PUBLIC_TARAORDER_DEMO === "true" &&
+            (!process.env.NEXT_PUBLIC_SUPABASE_URL ||
+              !(
+                process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+              ));
+
+          let orderId = "A-104";
+          if (!demoMode) {
+            const result = await submitValidatedOrder(request);
+            orderId = result.id;
+          }
+
           setPendingCount((count) => count + 1);
           setCheckoutOpen(false);
-          setReceipt({ request });
+          setReceipt({ request, orderId });
           const lines = cart;
           const total = request.total ?? cartTotal;
           saveLastReceipt({
             shopName: "TaraOrder",
-            orderNumber: "A-104",
+            orderNumber: orderId,
             dateTime: new Date().toISOString(),
             nickname: request.nickname,
             table: request.table,
@@ -299,7 +317,7 @@ export default function CustomerApp() {
         >
           <div style={{ width: "100%", paddingBottom: 32 }}>
             <ThermalReceipt
-              orderNumber="A-104"
+              orderNumber={receipt.orderId}
               table={receipt.request.table}
               nickname={receipt.request.nickname}
               lines={cart}
@@ -319,7 +337,7 @@ export default function CustomerApp() {
               <LiveStatus
                 status="received"
                 shopName="TaraOrder"
-                orderNumber="A-104"
+                orderNumber={receipt.orderId}
                 dateTime={new Date()}
                 nickname={receipt.request.nickname}
                 lines={cart}

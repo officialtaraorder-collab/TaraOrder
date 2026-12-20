@@ -42,6 +42,8 @@ interface CheckoutSheetProps {
   onCheckout?: (request: CheckoutRequest) => void;
   onSubmit?: (request: CheckoutRequest) => void;
   onComplete?: (request: CheckoutRequest) => void;
+  onPlaceOrderAsync?: (request: CheckoutRequest) => void | Promise<void>;
+  onCompleteAsync?: (request: CheckoutRequest) => void | Promise<void>;
 }
 
 function getDeviceId(existing?: string): string {
@@ -83,6 +85,8 @@ export function CheckoutSheet({
   onCheckout,
   onSubmit,
   onComplete,
+  onPlaceOrderAsync,
+  onCompleteAsync,
 }: CheckoutSheetProps) {
   const visible = open ?? isOpen ?? false;
   const resolvedLines = lines ?? cart ?? [];
@@ -185,11 +189,30 @@ export function CheckoutSheet({
       settleTimer.current = setTimeout(() => {
         setPlacing(false);
         setPlaced(true);
-        checkmarkTimer.current = setTimeout(() => {
-          onPlaceOrder?.(request);
-          onCheckout?.(request);
-          onSubmit?.(request);
-          onComplete?.(request);
+        checkmarkTimer.current = setTimeout(async () => {
+          try {
+            const submission = onPlaceOrderAsync?.(request) ??
+              onPlaceOrder?.(request);
+            if (submission instanceof Promise) {
+              await submission;
+            }
+            await (onCompleteAsync?.(request) ?? onComplete?.(request));
+            onCheckout?.(request);
+            onSubmit?.(request);
+          } catch (error) {
+            setPlaced(false);
+            setPlacing(false);
+            setLocationMessage(
+              error instanceof Error
+                ? error.message
+                : typeof error === "object" &&
+                    error !== null &&
+                    "message" in error &&
+                    typeof (error as { message?: unknown }).message === "string"
+                  ? (error as { message: string }).message
+                  : "The order could not be submitted. Please try again.",
+            );
+          }
         }, 450);
       }, 650);
     };
