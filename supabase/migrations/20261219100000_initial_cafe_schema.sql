@@ -171,8 +171,8 @@ begin
 
     if pending_count >= pending_limit then
       raise exception 'pending order device limit reached';
-    end;
-  end;
+    end if;
+  end if;
 
   return new;
 end;
