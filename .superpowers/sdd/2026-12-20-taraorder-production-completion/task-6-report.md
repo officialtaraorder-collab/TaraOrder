@@ -89,3 +89,14 @@ The deployment guide documents:
 - Production `TABLE_SIGNING_SECRET`, `TURNSTILE_SECRET_KEY`, and
   `SUPABASE_SERVICE_ROLE_KEY` must be set in the Edge secret environment.
 - Live Realtime and smoke tests remain separately gated on hosted credentials.
+
+## Round 1/5 follow-up
+
+- Strengthened the customer-order source contract to assert that only the
+  `orderId` request field is accepted.
+- Asserted that `isOpaqueOrderId(orderId)` is called before the service-role
+  key lookup.
+- Targeted test: `npm test -- tests/security/supabase-deployment.test.ts`
+  passed (7 tests).
+- Full test suite: `npm test` passed (15 files, 115 tests). Vitest emitted its
+  existing jsdom environment-performance advisory.

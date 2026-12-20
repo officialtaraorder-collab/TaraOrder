@@ -37,7 +37,12 @@ describe("Task 6 Supabase deployment contracts", () => {
     const edge = read("supabase/functions/customer-order/index.ts");
     const migration = read("supabase/migrations/20261220000000_staff_admin_rpcs.sql");
 
+    expect(edge).toContain('Object.keys(body).sort().join(",") !== "orderId"');
     expect(edge).toContain("isOpaqueOrderId");
+    expect(edge).toContain("if (!isOpaqueOrderId(orderId))");
+    expect(edge.indexOf("if (!isOpaqueOrderId(orderId))")).toBeLessThan(
+      edge.indexOf('Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")'),
+    );
     expect(edge).toContain("Deno.env.get(\"SUPABASE_SERVICE_ROLE_KEY\")");
     expect(edge).not.toContain("NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY");
     expect(migration).not.toContain('create policy "Public can read orders"');
